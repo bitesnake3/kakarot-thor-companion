@@ -1,0 +1,1500 @@
+// DRAGON BALL Z KAKAROT (v1.70) Thor companion: native module.
+//
+// Field community edits and reversible minimap visibility use bounded host writes.
+//   * load_image: decodes art, the UI fonts and English text from the player's own game paks
+//     (kk_assets.cpp), so the package ships no game art, fonts or text.
+//   * sample / on_action: the Map tab. The map picture, the icons and the story markers are the
+//     ones the game's own minimap holds (kk_game.inc); the player is the data points, read by the module since 0.9.8
+//     (kk_points.inc; the shipped dualscreen/E99DFFA39354B606.json has none).
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "kk_assets.h"
+
+#include <algorithm>
+#include <chrono>
+#include <array>
+#include <atomic>
+#include <thread>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "core/mods/dsmod_module_abi.h"
+#include "core/mods/dsmod_module_extensions.h"
+
+namespace {
+
+constexpr char kBuild[] = "E99DFFA39354B606";
+constexpr uint64_t kTitle = 0x010051C0134F8000ull;
+
+void Log(const EdenDsmodHostApi* host, uint32_t level, const std::string& msg) {
+    if (host && host->log) host->log(host->userdata, level, ("KK: " + msg).c_str());
+}
+
+#include "kk_points.inc"
+#include "kk_game.inc"
+
+// MapParam rows with a map picture (companion/field.py from MapParam numbers): row name, map key
+// (the manifest's map area), field area number, name message row.
+struct MapRow { const char* row; int key, field; const char* name; double lx, ly, rx, ry; };
+constexpr MapRow kMaps[] = {
+#include "kk_maps_gen.inc"
+};
+// MapParam landmarks: field area, world centre in cm, name message row.
+struct Landmark { int area; double x, y; const char* name; };
+constexpr Landmark kLandmarks[] = {
+#include "kk_landmarks_gen.inc"
+};
+
+// EMapIcon (the game's enum) -> the game's own name for it. The picture is Micon<type - 1>.
+const char* IconName(int t) {
+    switch (t) {
+        case 1: return "Minimap_Mapicon_FoodStuff";
+        case 2: return "Minimap_Mapicon_Lunch";
+        case 3: return "Minimap_Mapicon_Material";
+        case 5: return "Minimap_Mapicon_Fishing";
+        case 6: return "Minimap_Mapicon_Collecting";
+        case 7: return "Minimap_Mapicon_Hunting";
+        case 8: return "Minimap_Mapicon_Ore";
+        case 10: return "Minimap_Mapicon_Infomation_Store";
+        case 12: return "Minimap_Mapicon_MiniGame_Baseball";
+        case 13: return "Minimap_Mapicon_MiniGame_Race";
+        case 15: case 16: case 48: return "Minimap_Mapicon_Training";
+        case 17: return "Minimap_Mapicon_Development";
+        case 18: return "Minimap_Mapicon_Cooking";
+        case 19: return "Minimap_Mapicon_Timemachine";
+        case 24: return "Minimap_Mapicon_MainQuest";
+        case 25: return "Minimap_Mapicon_Training_Room";
+        case 26: return "Minimap_Mapicon_SubQuest";
+        case 27: return "Minimap_Mapicon_Learning";
+        case 28: return "Minimap_Mapicon_Dragon_Ball";
+        case 30: case 31: case 34: case 35: return "Minimap_Mapicon_EvilEnemy";
+        case 32: case 36: return "Minimap_Mapicon_EnemyBase";
+        case 33: case 60: return "Minimap_Mapicon_FieldMemory";
+        case 37: return "C_Minimap_Mapicon_CardGame";
+        case 38: return "Minimap_Mapicon_Crowd";
+        case 39: return "Minimap_Mapicon_CrowdTraining";
+        case 40: return "Minimap_Mapicon_Freezer";
+        default: return nullptr;
+    }
+}
+
+// Marker slots, one index space for the map's marker groups (tap payload = slot).
+constexpr int kFlag = 0, kPlaces = 1, kNumPlaces = 8, kIcons = 9, kNumIcons = 96, kQuests = kIcons + kNumIcons, kNumQuests = 4;
+constexpr int kMedal = kQuests + kNumQuests, kSlots = kMedal+1;
+constexpr int64_t kNone = -1;
+// Legend groups (bit numbers): 1 your marker, 2 landmarks, 3 facilities, 4 story.
+enum Group { GFlag = 1, GPlace = 2, GIcon = 3, GQuest = 4 };
+
+struct Slot {
+    bool on = false;
+    double x = 0, y = 0;  // world, cm (y grows south, as in the game)
+    int group = 0;
+    std::string icon, title, body;  // image keys and message rows
+};
+
+struct CommunityState {
+    int board=-1,slot=-1,person=0,preview=0,link=0,page=0,step=0,wait=0,timeout=0,last=0;
+    struct Layout {int grid[32]{};};
+    Layout layouts[7][2]{},baseline{};
+    int panel=0,bank=-1,layoutRequest=0;
+    int previous[32]{},expected[32]{},undo=0,undoBoard=-1,undoSlot=-1;
+    bool details=false,stats=false,blocked=false;
+    int hover=-1,dragged=0,potential[160]{},best[160]{},rankUp=0;
+    std::chrono::steady_clock::time_point lastEdit{};
+    int fieldRequest=0,drop=-1,dropId=0,glow=0;
+    int ids[7][32]{}, level[7]{},points[160]{};
+    game::U widget=0,save=0,held=0;
+    std::map<game::U,int> serial;
+    std::vector<int> pool;
+    bool choosing=false,dirty=true;
+    std::string note;
+    void clear(){panel=layoutRequest=0;bank=-1;rankUp=0;details=stats=false;fieldRequest=glow=dropId=0;drop=-1;slot=-1;person=preview=link=page=0;choosing=false;note.clear();dirty=true;}
+    bool select(int arg){
+        if(step)return false;
+        note.clear();dirty=true;
+        if(arg==-1){clear();return true;}
+        if(arg>=0 && arg<700){
+            if(board<0||board!=arg/100||arg%100>=32||choosing)return false;
+            if(details&&slot==arg%100 && !preview){clear();return true;}
+            clear();slot=arg%100;person=ids[board][slot];details=person!=0;return true;
+        }
+        if(arg==705){bool view=!stats;clear();stats=view;return true;}
+        if(slot<0&&!preview)return false;
+        if(arg==700||arg==701){glow=0;link+=arg==700?-1:1;return true;}
+        if(arg==702){if(person||!slot)return false;choosing=true;preview=link=page=0;return true;}
+        if(arg==703||arg==704){page+=arg==703?-1:1;return true;}
+        if(arg>=710 && arg<870 && choosing){
+            int i=arg-710;
+            if(i<0||i>=int(pool.size()))return false;
+            preview=pool[i];choosing=false;link=0;glow=90;return true;
+        }
+        return false;
+    }
+};
+#include "kk_radar.inc"
+// Only open a destination from the field. No input is sent inside the
+// item list or skill tree. Never retry Select if the game doesn't respond.
+struct OpenMenu {
+    int goal=0,step=0,age=0,stable=0;
+    bool finished=false;
+    game::U world=0,actor=0,top=0;
+    // Party changes run through the game's own picker. Never write actor pointers
+    // or the saved lineup. Match every cursor transition before the next pulse.
+    using U=game::U;
+    U widget=0,rows=0;
+    int count=0,cursor=0,slotCursor=0,choice=-1,command=0,routeGoal=0,redirect=-1,dragSource=0;
+    U intended=0;
+    bool join(int target,int index){
+        if(step!=5||command||choice!=-1||target<0||target>2||index<1||index>12)return false;
+        int j=rowIndex(index-1);
+        if(j<0||!roster[j]||roster[j]==original[target])return false;
+        if(target==goal-4){choice=j;command=16;}
+        else{intended=roster[j];redirect=target;command=15;}
+        return true;
+    }
+    std::array<U,13> roster{};
+    std::array<unsigned,3> original{};
+    static int portrait(unsigned id){
+        switch(id){
+          case 1:case 2:return 2;
+          case 3:return 3;case 4:return 4;case 5:case 6:case 7:return 13;
+          case 8:case 9:case 10:return 5;
+          case 21:return 6;case 22:return 7;case 23:return 9;case 24:return 12;
+          case 25:return 1;case 42:return 8;case 43:return 14;case 47:return 11;case 52:return 10;
+          default:return 0;
+        }
+    }
+    int option(int i)const{
+        if(i<0||i>=count)return 0;
+        unsigned id=unsigned(roster[i]);
+        if(!id)return i==count-1&&roster[i]==(U(1)<<40)&&goal>4&&original[goal-4]?15:0;
+        if(roster[i]>>32||original[goal-4]==id)return 0;
+        if(goal==4&&id!=25&&id!=42&&id>10)return 0;
+        return portrait(id);
+    }
+    int rowIndex(int visible)const{
+        for(int i=0;i<count;++i)if(option(i)>0&&option(i)<15&&visible--==0)return i;
+        return -1;
+    }
+    bool select(int cmd){
+        if(step!=5||command)return false;
+        if(cmd>=1&&cmd<=12&&rowIndex(cmd-1)>=0)choice=rowIndex(cmd-1);
+        else if(cmd==17&&option(count-1)==15)choice=count-1;
+        else if(cmd==14)choice=-1;
+        else if(cmd==15||(cmd==16&&choice>=0))command=cmd;
+        else return false;
+        return true;
+    }
+    int tick(const game::Mem& m,int request,bool party,game::U partyPtr) {
+        const auto h=m.h;
+        auto value=[&](const char* k){return h->get_i64(h->userdata,k,-1);};
+        auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
+        auto w=game::U(value("ue.world")),who=game::U(value("ue.pawn"));
+        auto menu=game::U(value("pc.top"));
+        if(!request){*this={};return 0;}
+        int source=request/10;request%=10;
+        if(finished)return 0;
+        auto stop=[&](){*this={};finished=true;return 0;};
+        // A leader change replaces the pawn and briefly tears down the HUD.
+        // Wait for the same main menu and the expected new leader before closing.
+        if(step==8){
+            if(!page||std::strcmp(page,"lineup")||request!=routeGoal||world!=w||++age>300||
+               (menu&&menu!=top)||value("fight.count")>0)return stop();
+            if(!menu||party||value("pc.topVis")!=3||!game::Mem::Heap(who)||
+               game::U(value("fight.hero"))!=who||game::U(value("fight.world"))!=w||
+               value("fight.enemyVisibility")!=1){stable=0;return 0;}
+            uint8_t entry=0;
+            if(m.ObjName(m.P(menu+16))!="Start_Top_C"||m.D(menu+0x4ec)!=1||
+               !m.Read(menu+0x601,entry)||entry!=3){stable=0;return 0;}
+            unsigned expected=goal==4&&command==16&&choice>=0?unsigned(roster[choice]):original[0];
+            if(!expected||m.D(who+0x658)!=expected){stable=0;return 0;}
+            if(++stable<72)return 0;
+            stop();return 5;
+        }
+        if(!page||request<1||request>6||std::strcmp(page,request==1?"items":request==3?"tree":"lineup")||
+           !game::Mem::Heap(w)||!game::Mem::Heap(who)||game::U(value("fight.hero"))!=who||
+           game::U(value("fight.world"))!=w||value("fight.count")!=0||value("fight.enemyVisibility")!=1)return stop();
+        if(!goal){
+            if(menu)return stop();
+            if(request>=4){
+                for(int i=0;i<3;++i){
+                    U pawn=U(value(i==0?"fight.hero":i==1?"fight.ally0":"fight.ally1"));
+                    if(game::Mem::Heap(pawn)&&pawn!=0&&(i==0||pawn!=who))original[i]=m.D(pawn+0x658);
+                }
+            }
+            if(source){
+                int t=request-4;
+                if(t<0||t>=3||source<1||source>3||source==t+1||!original[source-1])return stop();
+                if(source==1){
+                    if(!original[t])return stop();
+                    intended=original[t];goal=4;
+                }else{intended=original[source-1];goal=request;}
+            }else goal=request;
+            world=w;actor=who;routeGoal=request;step=1;
+            return 1; // Plus
+        }
+        if(routeGoal!=request||world!=w||actor!=who||++age>320)return stop();
+        if(!menu)return top?stop():0;
+        if(age<28)return 0; // allow the menu to finish constructing its cursor
+        if(!game::Mem::Heap(menu)||(top&&top!=menu)||m.ObjName(m.P(menu+16))!="Start_Top_C")return stop();
+        top=menu;
+        if(goal>=4&&step>=3){
+            const int target=goal-4;
+            if(!party||!game::Mem::Heap(partyPtr)){
+                if(widget)return stop();
+                stable=0;return 0;
+            }
+            if(widget&&widget!=partyPtr)return stop();
+            widget=partyPtr;
+            unsigned slot,mode,row;
+            if(!m.Read(widget+0x428,slot)||!m.Read(widget+0x4fc,mode)||
+               !m.Read(widget+0x4dc,row)||slot>2||mode>1)return stop();
+            auto advance=[&](int next,int button){step=next;age=stable=0;return button;};
+            if(step==3){
+                if(mode)return stop();
+                if(int(slot)!=slotCursor){stable=0;return 0;}
+                if(++stable<(slotCursor?18:46))return 0;
+                if(int(slot)>target){--slotCursor;return advance(3,6);}
+                if(int(slot)<target){++slotCursor;return advance(3,2);}
+                return advance(4,3);
+            }
+            if(int(slot)!=target)return stop();
+            if(step==7||step==9){
+                if(mode){stable=0;return 0;}
+                if(++stable<32)return 0;
+                if(step==9&&redirect>=0){
+                    goal=4+redirect;redirect=-1;command=0;choice=-1;slotCursor=int(slot);
+                    return advance(3,0);
+                }
+                return advance(8,5);
+            }
+            if(!mode){if(step!=4)return stop();stable=0;return 0;}
+            if(step==4){
+                if(++stable<30)return 0;
+                rows=m.P(widget+0x4e0);count=int(m.D(widget+0x4e8));
+                if(!game::Mem::Heap(rows)||count<1||count>13||int(row)>=count||
+                   !h->read_memory(h->userdata,rows,roster.data(),count*8))return stop();
+                cursor=int(row);
+                if(intended){
+                    int found=-1;
+                    for(int j=0;j<count;++j)if(option(j)&&roster[j]==intended)found=found==-1?j:-2;
+                    command=found>=0?16:15;choice=found>=0?found:-1;intended=0;
+                }
+                return advance(5,0);
+            }
+            std::array<U,13> live{};
+            if(m.P(widget+0x4e0)!=rows||int(m.D(widget+0x4e8))!=count||
+               !h->read_memory(h->userdata,rows,live.data(),count*8)||live!=roster)return stop();
+            if(step==5){
+                if(int(row)!=cursor)return stop();
+                age=0;
+                if(command==15)return advance(9,5);
+                if(command!=16)return 0;
+                if(!option(choice))return stop();
+                return advance(6,0);
+            }
+            if(step!=6||!option(choice))return stop();
+            if(int(row)!=cursor){
+                if(int(row)!=(cursor+count-1)%count)return stop();
+                stable=0;return 0;
+            }
+            if(++stable<15)return 0;
+            if(cursor==choice)return advance(7,3);
+            cursor=(cursor+1)%count;return advance(6,2);
+        }
+        if(step==3){
+            if(goal!=3)return stop();
+            if(!party){stable=0;return 0;}
+            if(++stable<44)return 0;
+            stop();return 4; // X from the Party screen only
+        }
+        if(value("pc.topVis")!=3){stable=0;return 0;}
+        auto cursor=m.D(menu+0x4ec);
+        uint8_t entry=0;
+        if(!m.Read(menu+0x601,entry))return stop();
+        if(step==2&&cursor==0)return 0;
+                if(cursor!=unsigned(step-1)||entry!=step+1){if(!stable&&age<130&&cursor==unsigned(step-1))return 0;return stop();}
+        if(++stable<(step==1?40:28))return 0;
+        stable=0;
+        if(step==1&&goal!=1){step=2;return 2;} // Items -> Party
+        step=3;return 3; // Enter validated Items or Party
+    }
+};
+struct QuickPalette {
+    using U=game::U;
+    struct Choice { U id; int source; std::string label; };
+    U base=0,owner=0,world=0,table=0;
+    int statusTicks=0;
+    int slot=0,page=0,selected=-1,request=0;
+    std::array<U,8> before{};
+    std::vector<Choice> choices;
+    std::string status;
+    bool tap(int cmd){
+        if(!base||request||cmd<1||cmd>9)return false;
+        request=cmd;return true;
+    }
+};
+struct TouchTree {
+    struct View {
+        int pick=0;
+        bool fit=false;
+        double x=0,y=0,span=550,oldX=0,oldY=0,oldSpan=550;
+        double lastX=0,lastY=0,lastSpan=0;
+    } views[12];
+    game::U save=0;
+    int actor=-1,command=0,pick=0,reset=0,first=0,list=0,role=-1;
+    // What the map shows now. A new view waits for cmd.wake, so its pan resets on the same tick.
+    int shownActor=-1,wait=0;
+    double shownX=0,shownY=0,shownSpan=0;
+    bool roster=false,active=false,dirty=true;
+    int64_t seq=-1;
+    struct Badge {int state=1,icon=0;};
+    std::map<int,Badge> badges;
+    std::vector<int> ready;
+    int targets[4]{};
+};
+struct TreePurchase {
+    int stages[25]{},stagePage=-1,stageActor=-1;
+    game::U stageSave=0;
+    using U=game::U;
+    struct List {U data;uint32_t count,capacity;};
+    struct Quote {
+        U world=0,pawn=0,save=0,base=0,key=0;
+        List open{},learned{};
+        std::vector<U> options,owned;
+        std::array<uint32_t,6> wallet{};
+        unsigned level=0;
+        bool operator==(const Quote& q)const{
+            return world==q.world&&pawn==q.pawn&&save==q.save&&base==q.base&&key==q.key&&
+                owned==q.owned&&wallet==q.wallet&&level==q.level;
+        }
+    } quote;
+    std::vector<Quote> plan; int goal=0,result=0;
+    int command=0,lastPick=-1,lastActor=-1; U lastSave=0;
+    int feedback=0,feedbackPick=-1,feedbackActor=-1;
+    U feedbackSave=0;
+    bool success=false,reviewing=false,blocked=false;
+};
+#include "kk_alerts.inc"
+#include "kk_press.inc"
+#include "kk_motion.inc"
+struct TreeEquip {
+    int outcome=0,age=0;               // of the last equip, for the touch feedback
+    game::U base=0,owner=0,world=0,key=0;
+    std::array<game::U,4> slots{};
+    int pick=-1,cmd=0,slot=-1;
+    bool open=false,buy=false;
+    TreePurchase::Quote quote;
+};
+// Counts down the note after a purchase found no room in the game's lists.
+struct SkillRoom {int failed=0;};
+struct Recovery {
+    using U=game::U;
+    struct Snapshot {
+        U world=0,pawn=0,save=0,life=0,display=0,status=0;
+        unsigned hp=0,maximum=0,bonus=0;
+        std::array<unsigned,6> counts{};
+        bool operator==(const Snapshot& o)const{
+            return world==o.world&&pawn==o.pawn&&save==o.save&&life==o.life&&display==o.display&&
+                status==o.status&&hp==o.hp&&maximum==o.maximum&&bonus==o.bonus&&counts==o.counts;
+        }
+    } quote;
+
+    int command=0,selected=0,notice=0;
+    std::string feedback;
+    bool blocked=false;
+};
+#include "kk_atlas.h"
+struct Instance {
+    atlas::State atlas;
+    atlas::Frame atFrame;
+    unsigned atSerial=0;std::atomic<unsigned> atShown{0};   // last World Map picture asked for, and drawn
+    game::U medalSave=0;
+    struct Recap {
+        game::U world=0,save=0,exp=0;
+        unsigned cash=0;
+        int actor=-1,tab=1;
+        bool valid=false,active=false,engaged=false,show=false,opened=false,dismiss=false,pending=false;
+        std::chrono::steady_clock::time_point since{};
+        std::string reward;
+        std::vector<unsigned> bag;
+    } recap;
+    double cooldown[2]{};
+    int formGlow[4]{};
+    game::U blockedForm[4]{};
+    int kitView=0,kitOffset=0;
+    game::U kitBase=0;
+    std::array<game::U,16> kitBefore{},kitAfter{};
+    int swapFrom=0,swapTo=0,kitRequest=0,kitTicks=0;
+    std::string kitStatus;
+    game::U lastTarget=0;
+    double hpTrail=0;
+    int lineRequest=0,lineAge=0,targetPulse=0,readyTicks[4]{};
+    bool kiLow[4]{};
+    int itemId[4]{},lastQty[4]{},flash[4]{},itemWait[4]{};
+    struct Journal {
+        game::U save=0;
+        std::string id,caption,shown,amount;
+        int seen=0,phase=0,source=0,request=0;
+        bool sub=false,toggle=false;
+        int go=0;  // ticks left to open the Map tab after pinning or tracking from Story
+    } journal;
+    bool focusing=false,storyJump=false,focusedLast=false;
+    int pulses=0;
+    struct {
+        int command=0,target=0,pick=0,prev=0;
+        game::U save=0,buf=0;
+        unsigned stock=0,oldQty=0;
+        bool blocked=false;
+    } bagEdit;
+    int bagGroup=-1,bagPick=0;
+    bool bagDirty=true;
+    std::map<std::string,std::string> bagText;
+    std::map<std::string,int> bagNumbers;
+    Recovery recovery;
+    TreeEquip equip;
+    SkillRoom room;
+    std::string face[3];
+    unsigned faceId[3]{};
+    Alerts alerts;
+    Press press;
+    Motion motion;
+    double foeHealth=-1;   // of the locked enemy, straight from its status, see FoeHealth
+    game::U sparking=0;std::string sparkId;   // current transformation of the leader
+    std::map<unsigned,std::string> rosterFace;  // from the game's party screen while it is open
+    std::string foeFace,foeName;
+    game::U foe=0;
+    TouchTree touch;
+    TreePurchase purchase;
+    OpenMenu route;
+    QuickPalette quick;
+    std::map<game::U,game::U> passives;
+    std::map<std::string,std::string> passiveTitles;
+    game::U passiveRows=0;
+    game::U formsBase=0;
+    bool learnedForm=false;
+    struct StoryScreen {
+        int story=0;
+        bool cinematic=false;
+        void Update(const game::Mem&,const game::State&,game::U,int);
+    } story;
+    atlas::TravelCanvas worldCanvas,areaCanvas,titleCanvas,hintsCanvas;
+    RadarVisibility radar,questHud{true};
+    game::Ref objectiveRef{-1,0};
+    std::string objective;
+    EdenDsmodHostApi sampleHost{};
+    kkpoints::Reader points;        // the data points (kk_points.inc), published first every tick
+    CommunityState community;
+    std::map<std::string,std::string> progressText;
+    std::map<std::string,int> progressInts;
+    game::U skillRows=0; unsigned skillCount=0; std::map<game::U,game::U> costs;
+    std::mutex mu;                  // guards lib (load_image runs on the asset worker)
+    kk::Library lib;
+    bool opened = false;
+    EdenDsmodHostApi host{};        // copy for the worker's reads
+
+    // Page state, tick thread only.
+    game::State game;
+    unsigned ticks = 0, menuSearch = 0, mapSearch = 0;
+    game::U currentWorld = 0;
+    std::vector<game::Search> ranges,retired;
+    game::U phaseKey=0;
+    unsigned phaseStep=0;
+    int lastHeading=-1;
+    // The player arrow is one picture per 5 degrees. The host draws nothing for a map marker
+    // while its picture decodes, so an arrow that is already loaded stays underneath (kk.me0)
+    // until the current one (kk.me1) has been drawn. warmed counts headings loaded in advance.
+    std::array<std::atomic<unsigned>,72> arrowLoads{};
+    std::array<unsigned,72> arrowSeen{},arrowAt{};
+    int arrowUnder=-1,arrowNow=-1,warmed=0;
+    unsigned arrowSince=0,arrowTick=0;
+    int scale=0,focusScale=0,lastZoomCmd=0;
+    int worldStep=0,worldWait=0;
+    game::U travelWorld=0,travelField=0;
+    bool destinations=false;
+    std::vector<game::Icon> icons;
+    std::vector<game::Quest> quests;
+    std::vector<game::Mark> marks;
+    std::string map_row;
+    int area = -1, map = -1;
+    bool placing = false;
+    bool has_flag = false;
+    int flag_map = -1;
+    double flag_x = 0, flag_y = 0;
+    int64_t selected = kNone, tracked = kNone;
+    game::U visitSave=0;
+    int64_t tap_seq = -2;
+    bool key_open = false;
+    int hidden = 0, sheet=0, isolate=0;
+    struct Location {double x,y;int type;};
+    Location pick{},track{},savedTrack{};
+    bool hunting=false,hadTrack=false,offerBall=false;
+    unsigned balls=128,lastBalls=128;
+    int huntScale=0;
+    void endHunt(){
+        if(!hunting)return;
+        hunting=false;offerBall=false;selected=kNone;scale=huntScale;
+        track=savedTrack;tracked=hadTrack?0:kNone;
+    }
+    std::array<Location,kSlots> shown{};
+    std::map<int,std::vector<Location>> visited;
+    bool unvisited=false;
+    std::string toast;
+    int toast_ticks = 0;
+    int grace = 0;
+    double good_x = 0, good_y = 0, good_yaw = 0;
+    unsigned probe_ticks = 0;
+
+    void CopyHost(const EdenDsmodHostApi* h) {
+        std::memset(static_cast<void*>(&host), 0, sizeof host);
+        const size_t n = h->struct_size < sizeof host ? h->struct_size : sizeof host;
+        std::memcpy(static_cast<void*>(&host), h, n);
+    }
+    void EnsureOpen() {
+        if (opened) return;
+        opened = true;
+        const EdenDsmodHostApi* h = &host;
+        kk::Reader read = [h](const std::string& path, uint64_t off, void* out, size_t n) -> size_t {
+            if (!h->read_romfs) return 0;
+            return h->read_romfs(h->userdata, ("romfs:" + path).c_str(), off, out, n);
+        };
+        std::string log;
+        const int n = lib.Open(read, &log);
+        Log(&host, n ? EDEN_DSMOD_LOG_INFO : EDEN_DSMOD_LOG_WARNING, std::to_string(n) + " paks\n" + log);
+    }
+};
+
+#ifdef KK_PROBE
+#include "kk_probe.inc"
+#endif
+
+EdenDsmodBool SupportsBuild(const char* build) {
+    return build && std::strncmp(build, kBuild, 16) == 0 ? EDEN_DSMOD_TRUE : EDEN_DSMOD_FALSE;
+}
+
+void* Create(const EdenDsmodHostApi* host, const char*) {
+    if (!host) return nullptr;
+    auto* inst = new Instance;
+    inst->CopyHost(host);
+    inst->sampleHost=inst->host;
+    Log(host, EDEN_DSMOD_LOG_INFO, "module ready");
+    return inst;
+}
+
+void Destroy(void* p) {
+    auto* s=static_cast<Instance*>(p);
+    if(s&&s->radar.slate)s->radar.Update(s->game,{&s->sampleHost,s->sampleHost.main_base},false);
+    if(s&&s->questHud.slate)s->questHud.Update(s->game,{&s->sampleHost,s->sampleHost.main_base},false);
+    if(s){
+        const game::Mem mem{&s->sampleHost,s->sampleHost.main_base};
+        if(s->worldCanvas.slate)s->worldCanvas.set(mem,s->game);
+        if(s->titleCanvas.slate)s->titleCanvas.set(mem,s->game);
+        if(s->hintsCanvas.slate)s->hintsCanvas.set(mem,s->game);
+        if(s->areaCanvas.slate)s->areaCanvas.set(mem,s->game);
+    }
+    delete s;
+}
+
+double F(const EdenDsmodHostApi* h, const char* name, double def = NAN) {
+    return h->get_f64 ? h->get_f64(h->userdata, name, def) : def;
+}
+int64_t I(const EdenDsmodHostApi* h, const char* name) { return h->get_i64 ? h->get_i64(h->userdata, name, -1) : -1; }
+void PubI(const EdenDsmodHostApi* h, const std::string& n, int64_t v) { h->publish_i64(h->userdata, n.c_str(), v); }
+void PubF(const EdenDsmodHostApi* h, const std::string& n, double v) { h->publish_f64(h->userdata, n.c_str(), v); }
+void PubT(const EdenDsmodHostApi* h, const std::string& n, const std::string& v) { h->publish_text(h->userdata, n.c_str(), v.c_str()); }
+
+// Text keys for the module's game-font renderer (kk_assets.cpp RenderText).
+std::string Text(int w, int h, int px, char align, const char* fill, const char* fx, const std::string& s) {
+    char b[96];
+    std::snprintf(b, sizeof b, "module:kk:t:%d:%d:%d:%c:%s:%s:", w, h, px, align, fill, fx);
+    return b + s;
+}
+std::string Msg(int w, int h, int px, char align, const char* fill, const char* fx, const std::string& id) {
+    char b[96];
+    std::snprintf(b, sizeof b, "module:kk:s:%d:%d:%d:%c:%s:%s:", w, h, px, align, fill, fx);
+    return b + id;
+}
+std::string MiconKey(int n, int size) {
+    char b[48];
+    std::snprintf(b, sizeof b, "module:kk:x:Micon%02d:=%d,%d", n, size, size);
+    return b;
+}
+
+// The player's field area from the declarative points (live.py): the world's FName must read
+// "AreaNN_P" and the controlled pawn's collision root must be the one the points followed.
+int AreaFromPoints(const EdenDsmodHostApi* h) {
+    if (I(h, "ue.prefix") != 0x61657241 || I(h, "ue.suffix") != 0x505F) return -1;  // "Area", "_P"
+    if (I(h, "ue.pawn") <= 0 || I(h, "ue.pawn") != I(h, "ue.character") || I(h, "ue.players") != 1) return -1;
+    if (I(h, "ue.root") <= 0 || I(h, "ue.root") != I(h, "ue.capsule") || I(h, "ue.owner") != I(h, "ue.pawn")) return -1;
+    const int64_t t = I(h, "ue.tens"), o = I(h, "ue.ones");
+    if (t < '0' || t > '9' || o < '0' || o > '9') return -1;
+    for (const char* a : {"ue.x", "ue.y", "ue.z"}) {
+        const double v = F(h, a);
+        if (!std::isfinite(v) || std::fabs(v) >= 1600000) return -1;
+    }
+    return int(t - '0') * 10 + int(o - '0');
+}
+
+// The map to show: the game's own minimap row when it belongs to the player's field area,
+// otherwise the field area's own map.
+int PickMap(const std::string& row, int area) {
+    for (const auto& m : kMaps)
+        if (!row.empty() && row == m.row && m.field == area) return int(&m - kMaps);
+    for (const auto& m : kMaps)
+        if (m.field == area && std::strncmp(m.row, "Area", 4) == 0) return int(&m - kMaps);
+    return -1;
+}
+
+#include "kk_balls.inc"
+#include "kk_progress.inc"
+#include "kk_palette.inc"
+#include "kk_objective.inc"
+#include "kk_story_screen.inc"
+#include "kk_atlas.inc"
+#include "kk_tree_draw.inc"
+
+// Last in every sample, whichever way it returns: it needs the result of a purchase.
+void PressSample(Instance& s,const EdenDsmodHostApi* h){
+    static const auto zero=std::chrono::steady_clock::now();
+    double now=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-zero).count();
+    auto& buy=s.purchase;
+    s.press.step(h->get_text?h->get_text(h->userdata,"__page"):nullptr,now,[&](int id,double& x,double& y){
+        auto k=std::to_string(id);
+        if(I(h,("@view_touch_down:b"+k).c_str())!=1)return false;
+        x=F(h,("@view_touch_x:b"+k).c_str());y=F(h,("@view_touch_y:b"+k).c_str());return true;
+    },[&](const std::string& k,int v){PubI(h,k,v);},buy.command||s.equip.cmd?0:buy.feedback?(buy.success?1:2):0,s.equip.cmd?0:s.equip.outcome);
+    if(s.equip.age>0&&!--s.equip.age)s.equip.outcome=0;
+    // Everything this sample published can be read back here.
+    auto text=[&](const char* k){auto p=h->get_text?h->get_text(h->userdata,k):nullptr;return std::string(p?p:"");};
+    auto yes=[&](const char* k){return I(h,k)>0;};
+    const std::string page=text("__page");
+    Motion::Input in;in.page=page.c_str();
+    const bool map=page=="live",tree=page=="tree";
+    in.card=map&&yes("kk.card");in.toastOn=map&&yes("kk.toastOn");in.toast=text("kk.toast");in.sheet=map&&yes("kk.keyOpen");
+    in.atlas=map&&yes("kk.at");in.drawn=s.atShown>=s.atSerial;in.chip=map&&(yes("kk.chipOn")||yes("kk.nextOn"));
+    if(map){in.zone=text("kk.zone");in.quest=yes("kk.hasObjective")?text("kk.mapObjective"):"";}
+    else{in.zone=s.motion.zone;in.quest=s.motion.quest;}
+    const auto pick=I(h,"kk.tPick");
+    in.window=tree&&(pick>=10000||yes("kk.eOpen"));in.panel=tree&&pick>0&&pick<10000;
+    in.world=yes("ue.world")&&yes("ue.pawn");
+    in.dot=yes("kk.subDot")||yes("kk.awayDot");in.skills=int(std::max<int64_t>(0,I(h,"kk.skills")));
+    in.balls=unsigned(s.balls);
+    in.hero=game::U(std::max<int64_t>(0,I(h,"fight.hero")));
+    in.foe=I(h,"fight.enemyVisibility")==3?game::U(std::max<int64_t>(0,I(h,"fight.target"))):0;
+    in.health=in.foe?s.foeHealth>=0?s.foeHealth:F(h,"fight.enemy",-1):-1;in.top=F(h,"fight.enemyMax",0);in.hp=F(h,"fight.hp",0);in.ki=F(h,"fight.ki",0);
+    if(!(in.health>=0&&in.health<=in.top))in.health=-1;
+    if(!(in.hp>0))in.hp=0;if(!(in.ki>0))in.ki=0;
+    in.cool[0]=yes("kk.cool0");in.cool[1]=yes("kk.cool1");
+    in.form=s.sparking;const auto& id=s.sparkId;
+    in.color=id=="C001A_S_SKL005"||id=="C001A_S_SKL014"||id=="C003A_S_SKL013"?1:id=="C001A_S_SKL015"||id=="C003A_S_SKL014"?2:id.rfind("C011A",0)==0?3:0;
+    s.motion.step(in,now,[&](const std::string& k,int v){PubI(h,k,v);},[&](const char* k,double v){PubI(h,k,std::llround(v));});  // bars read integers
+}
+
+void Sample(void* p, const EdenDsmodHostApi* h) {
+    auto* s = static_cast<Instance*>(p);
+    s->points.Sample(h);  // before anything below asks get_i64 / get_f64 for a point
+    struct Feedback { Instance* s;const EdenDsmodHostApi* h; ~Feedback(){PressSample(*s,h);} } feedback{s,h};
+#ifdef KK_PROBE
+    if (++s->probe_ticks % 30 == 0) probe::Run(h);
+#endif
+    // The game's map state: a slice of the object scan every tick, the lists every 6 ticks.
+    const game::Mem mem{h, h->main_base};
+    const bool was = s->game.ok;
+    progress::CommunityPad(*s,mem);
+    Loadout(mem,*s);
+    auto world=game::U(I(h,"ue.world"));
+    if (game::Mem::Heap(world) && world!=s->currentWorld) {
+        s->endHunt();s->currentWorld=world;
+        s->ranges.clear(); s->icons.clear(); s->quests.clear(); s->marks.clear(); s->map_row.clear();s->retired.clear();s->phaseKey=0;s->lastHeading=-1;s->destinations=false;s->scale=s->focusScale=0;
+        s->game.points.clear(); s->game.points_scan.clear();
+        s->game.icons.clear(); s->game.icons_scan.clear();
+        s->game.navi.clear(); s->game.navi_scan.clear();
+        s->game.map=s->game.map_scan={-1,0}; s->game.k_map=0; s->game.cursor=0;
+        s->tracked=s->selected=kNone; s->grace=0; s->mapSearch=100;
+    }
+    s->game.Step(mem);
+    if (s->mapSearch && AreaFromPoints(h)>=0) {
+        --s->mapSearch;
+        for(int i=0;i<4;++i) s->game.Step(mem);
+    }
+    s->story.Update(mem,s->game,world,s->ticks);
+    // The field manager owns the displayed radar. The object scan can also
+    // find a detached copy from the last cutscene, even in the same world.
+    auto field=game::U(I(h,"pc.field"));
+    auto manager=game::Mem::Heap(field)?mem.P(field+0x5f0):0;
+    if(s->game.ok&&game::Mem::Heap(manager)&&mem.P(manager+32)==field){
+        auto widget=mem.P(manager+0x98);
+        if(game::Mem::Heap(widget)&&widget!=s->game.map.ptr){
+            game::Ref current{int(mem.D(widget+12)),widget};
+            auto cls=mem.P(widget+16);
+            if(current.index>=0&&current.index<8000000&&s->game.Alive(mem,current)&&
+               game::Mem::Heap(cls)&&mem.ObjName(cls)=="Map_MS_C"&&!(mem.D(widget+8)&0x30)){
+                s->game.map=current;s->game.k_map=cls;
+            }
+        }
+    }
+    const bool editing = PaletteSample(*s,mem);
+
+    // A newly opened menu can allocate its objects anywhere in the table.
+    // Limit the faster search to a short interval after each screen change.
+    if (editing || I(h,"pc.top")<=0 || I(h,"pc.topVis")!=1) s->menuSearch=0;
+    else if (s->menuSearch<100) {
+        ++s->menuSearch;
+        for (int i=0;i<5;++i) s->game.Step(mem);
+    }
+    if (s->game.ok != was || (!s->game.ok && s->game.retry == 300)) Log(h, EDEN_DSMOD_LOG_INFO, "game map " + std::string(s->game.ok ? "found: " : "not found: ") + s->game.why);
+    if (++s->ticks % 6 == 0) {
+        auto prior=s->ranges;
+        s->ranges.clear(); s->icons.clear();
+        s->quests.clear();
+        s->marks.clear();
+        if (s->game.ok) {
+            s->map_row = s->game.MapRow(mem);
+            s->game.Icons(mem, s->icons,s->ranges);
+            s->game.Quests(mem, s->quests);
+            auto save=world;
+            for(int off:{0x170,0x1ed8,0x100})save=game::Mem::Heap(save)?mem.P(save+off):0;
+            if(game::Mem::Heap(save)){
+                // ATSaveGameArea.AreaLockedStatus, EWMapAreaId 01..14.
+                uint8_t locks[14]{};
+                int unlocked=0;
+                if(mem.Read(save+0xc5850,locks))for(auto x:locks){
+                    if(x>3){unlocked=0;break;}
+                    if(x==1||x==2)++unlocked;
+                }
+                s->destinations=unlocked>=2;
+                const auto id=mem.P(save+0x51458);
+                const auto phase=mem.D(save+0x51460);
+                if(s->phaseKey && (s->phaseKey!=id||s->phaseStep!=phase))
+                    s->retired.insert(s->retired.end(),prior.begin(),prior.end());
+                s->phaseKey=id;s->phaseStep=phase;
+            }
+            auto contains=[](const auto& v,const game::Search& a){
+                return std::any_of(v.begin(),v.end(),[&](auto& b){return a.x==b.x&&a.y==b.y&&a.radius==b.radius;});
+            };
+            auto& old=s->retired;auto& current=s->ranges;
+            old.erase(std::remove_if(old.begin(),old.end(),[&](auto& a){return !contains(current,a);}),old.end());
+            current.erase(std::remove_if(current.begin(),current.end(),[&](auto& a){return contains(old,a);}),current.end());
+            // Landmark pictures belong to the field maps; the game shows none on town maps.
+            if (s->map >= 0 && std::strncmp(kMaps[s->map].row, "Area", 4) == 0) {
+                const MapRow& r = kMaps[s->map];
+                s->game.Marks(mem, s->area, r.lx, r.ly, r.rx, r.ry, s->marks);
+            }
+        }
+    }
+
+    // The game moves the player while these points are read, so a single sample can fail a check.
+    // Keep the last good area and position for half a second before showing the waiting state.
+    int area = AreaFromPoints(h);
+    double px = F(h, "ue.x", 0), py = F(h, "ue.y", 0), yaw = F(h, "ue.yaw", 0);
+    if (area >= 0) {
+        s->grace = 30; s->good_x = px; s->good_y = py; s->good_yaw = yaw;
+    } else if (s->grace > 0 && s->area >= 0) {
+        --s->grace; area = s->area; px = s->good_x; py = s->good_y; yaw = s->good_yaw;
+    }
+    const int map = area >= 0 ? PickMap(s->map_row, area) : -1;
+    if (area != s->area || map != s->map) {
+        s->endHunt();s->tracked=kNone;s->sheet=0;s->key_open=false;s->isolate=0;s->unvisited=false;
+        s->area = area;
+        s->map = map;
+        s->selected = kNone;
+        s->placing = false;
+    }
+    const bool live = map >= 0;
+    const char* page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
+    bool viewing=live && !s->story.cinematic && page && !std::strcmp(page,"live") && I(h,"__aux_present")!=0 &&
+        I(h,"pc.top")==0 && I(h,"fight.count")<=0 && I(h,"fight.enemyVisibility")!=3;
+    s->radar.Update(s->game,mem,viewing);
+
+    PubI(h,"kk.radarHidden",s->radar.slate!=0);
+    PubI(h, "kk.ready", live ? 1 : 0);
+    // Keep a single sharpened texture bound during a gesture. Older hosts don't
+    // publish their pinch factor and switching area keys can reset the pan.
+    PubI(h,"kk.area",live?kMaps[map].key+1000:-1);
+    bool mapPage=page&&!std::strcmp(page,"live");
+    int zoomCmd=int(I(h,"@flag:cmd.zoom"));
+    if(mapPage&&live&&zoomCmd>0&&zoomCmd!=s->lastZoomCmd){
+        int& scale=s->focusing?s->focusScale:s->scale;
+        double pinch=F(h,"@view_zoom:kk_map",1);
+        int steps=pinch>=.44&&pinch<=4.51?int(std::round(std::log(pinch)/std::log(1.35))):0;
+        scale=zoomCmd==3?0:std::clamp(scale+steps+(zoomCmd==1?1:-1),-4,7);
+        if(zoomCmd==3){s->focusing=false;s->scale=0;}
+    }
+    s->lastZoomCmd=zoomCmd;
+    PubI(h,"kk.zoomAck",zoomCmd>0);
+    // Minus opens either the world directly or the area map. Only send X
+    // after the field manager reports a visible, stable area map.
+    int state=game::Mem::Heap(manager)?int(mem.D(manager+0x8c)):0;
+    int travel=int(I(h,"@flag:cmd.world")),pulse=0;
+    // ATWorldMapInfo.AreaMoveState (0 closed, 1 prohibited, 2 open) is what the
+    // game's own area map asks before it offers the world map.
+    auto worldInfo=game::Mem::Heap(world)?mem.P(mem.P(world+0x170)+0x20e0):0;
+    const bool worldOpen=game::Mem::Heap(worldInfo)&&(mem.D(worldInfo+0x2c)&255)==2;
+    PubI(h,"kk.worldOpen",worldOpen);
+    if(s->atlas.f.open!=worldOpen){s->atlas.f.open=worldOpen;s->atlas.dirty=true;}
+    bool safe=mapPage&&worldOpen&&s->destinations&&s->game.ok&&world==s->currentWorld&&
+        game::Mem::Heap(world)&&game::Mem::Heap(manager)&&mem.P(manager+32)==field&&
+        I(h,"pc.top")==0&&I(h,"fight.count")==0&&I(h,"fight.enemyVisibility")==1&&
+        I(h,"fight.hero")==I(h,"ue.pawn")&&F(h,"fight.hp")>0&&(!I(h,"@flag:cmd.open")||(s->atlas.drive&&I(h,"@flag:cmd.open")==1));
+    bool available=safe&&(state==1||state==4)&&!s->placing&&!s->key_open;
+    auto& at=s->atlas;
+    bool starting=available&&at.f.mode==5&&at.f.travel&&travel>220&&at.field==field&&at.world==world&&
+        !s->story.cinematic&&!s->worldStep&&atlas::idleDialog(mem,world);
+    if(at.f.mode==5&&travel>220&&!starting){at.f.mode=3;at.f.travel=false;at.dirty=true;}
+    bool masking=starting||(at.drive&&at.world==world&&at.field==field);
+    if(masking||s->worldCanvas.slate){
+        bool hidden=s->worldCanvas.set(mem,s->game,masking?mem.P(field+0x5f8):0);
+        if(starting&&!hidden){starting=false;at.f.mode=3;at.f.travel=false;at.dirty=true;}
+    }
+    if(masking||s->titleCanvas.slate)s->titleCanvas.set(mem,s->game,masking?mem.P(field+0x670):0);
+    if(masking||s->hintsCanvas.slate)s->hintsCanvas.set(mem,s->game,masking?mem.P(mem.P(world+0x170)+0x20a0):0);
+    if(masking||s->areaCanvas.slate)s->areaCanvas.set(mem,s->game,masking?mem.P(manager+0xa0):0);
+    PubI(h,"kk.worldReady",available&&travel<=0);
+    if(travel<=0){s->worldStep=s->worldWait=0;}
+    else if(!safe||(s->worldStep&&(s->travelWorld!=world||s->travelField!=field))||state==3)s->worldStep=-1;
+    else if(!s->worldStep){
+        if(starting){
+            s->travelField=field;s->travelWorld=world;s->worldStep=1;s->worldWait=0;pulse=1;
+        }else s->worldStep=-1;
+    }else if(s->worldStep==1){
+        auto local=mem.P(manager+0xa0);
+        if(state==2&&game::Mem::Heap(local)&&((mem.D(local+0xc0)>>24)&255)==3){
+            if(++s->worldWait>=42){pulse=2;s->worldStep=-1;}
+        }else s->worldWait=0;
+    }
+    PubI(h,"kk.worldPulse",pulse);
+    PubI(h,"kk.worldDone",s->worldStep<0);
+    PubT(h, "kk.zone", live ? Msg(560, 64, 36, 'l', "2A1000", "-", kMaps[map].name) : "");
+    char name[8];
+    std::snprintf(name, sizeof name, "Area_%02d", area < 0 ? 0 : area);
+    const std::string area_row = live ? kMaps[map].name : name;
+    PubF(h, "kk.px", px);
+    PubF(h, "kk.py", -py);  // the map widget's y grows upward
+    // Heading clockwise from north (map up = -Y); yaw is clockwise from +X. 5-degree steps match
+    // the preloaded arrow pictures.
+    double degrees=std::isfinite(yaw)?std::remainder(yaw+90,360.0):std::max(0,s->lastHeading);
+    if(s->lastHeading<0||std::abs(std::remainder(degrees-s->lastHeading,360.0))>3.5)
+        s->lastHeading=(int(std::lround(degrees/5))*5+360)%360;
+    {
+        auto src=[](int i){return "module:kk:x:Micon20:=70,70:r"+std::to_string(i*5);};
+        const unsigned now=++s->arrowTick;
+        for(int i=0;i<72;++i){
+            unsigned n=s->arrowLoads[size_t(i)].load();
+            if(n!=s->arrowSeen[size_t(i)]){s->arrowSeen[size_t(i)]=n;s->arrowAt[size_t(i)]=now;}
+        }
+        auto loaded=[&](int i){return i>=0&&s->arrowSeen[size_t(i)]&&now-s->arrowAt[size_t(i)]>=4;};
+        const int arrow=s->lastHeading/5%72;
+        if(arrow!=s->arrowNow){
+            if(loaded(s->arrowNow)||s->arrowUnder<0)s->arrowUnder=s->arrowNow;
+            s->arrowNow=arrow;s->arrowSince=now;
+        }
+        if(s->arrowUnder<0||(loaded(arrow)&&now-s->arrowSince>=4))s->arrowUnder=arrow;
+        PubT(h,"kk.me0",live?src(s->arrowUnder):"");
+        PubT(h,"kk.me1",live?src(arrow):"");
+        if(live&&s->warmed<72&&now%3==0){
+            while(s->warmed<72&&s->arrowSeen[size_t(s->warmed)])++s->warmed;
+        }
+        PubT(h,"kk.meWarm",live&&s->warmed<72?src(s->warmed):"");
+#ifdef KK_PROBE  // test only: how it was before 1.26.7
+        if(std::ifstream("kk-oldarrow").good()){PubT(h,"kk.me0","");PubT(h,"kk.meWarm","");}
+#endif
+    }
+    // Follow window around the player for the default view (Recenter returns here); a town map
+    // is small, so its window is too.
+    const bool town = live && std::strncmp(kMaps[map].row, "area", 4) == 0;
+    const double r = live ? (kMaps[map].rx-kMaps[map].lx)*(town ? 0.48 : 0.39) : 280000;
+    const size_t activeRanges=live ? s->ranges.size() : 0;
+    PubI(h,"kk.searchCount",activeRanges);
+    for(size_t i=0;i<16;++i){
+        if(i>=activeRanges){
+            const auto key="kk.s"+std::to_string(i);
+            for(int b=0;b<4;++b)PubI(h,key+"b"+std::to_string(b),-1);
+            continue;
+        }
+        const auto& range=s->ranges[i];
+        const auto key="kk.s"+std::to_string(i);
+        int bin=0,span=10000;
+        while(bin<3 && range.radius*2>span){++bin;span*=4;}
+        for(int b=0;b<4;++b)PubI(h,key+"b"+std::to_string(b),b==bin?1:-1);
+        PubF(h,key+"x",range.x);
+        PubF(h,key+"y",-range.y);
+        const int radius=std::clamp(int(std::lround(256*range.radius/span)),1,128);
+        // Runtime 17 has world-sized icons but no marker animation.
+        // Cycle a bounded set of cached opacities without varying the radius.
+        const int phase=int((s->ticks/4)%24);
+        PubT(h,key+"src","module:kk:search:"+std::to_string(radius)+":"+std::to_string(std::abs(phase-12)));
+    }
+    PubI(h,"kk.poiCount",s->icons.size());
+    double tx=0,ty=0,pad=r*.19;
+    int targets=0,mainIndex=-1;
+    if(live)for(size_t z=0;z<s->quests.size()&&z<kNumQuests;++z){
+        auto& q=s->quests[z];if(!q.main)continue;
+        tx=q.x;ty=q.y;mainIndex=int(z);++targets;
+    }
+    if(!targets&&activeRanges==1){
+        tx=s->ranges[0].x;ty=s->ranges[0].y;pad=std::max(pad,1.4*s->ranges[0].radius);targets=1;
+    }
+    bool canFocus=targets==1&&std::isfinite(tx+ty+pad)&&r>0;
+    ReadObjective(*s,mem,viewing,canFocus?int(std::round(std::hypot(tx-px,ty-py)/457.2))*5:-1);
+    bool onMap=page&&!std::strcmp(page,"live");
+    if(!onMap&&s->hunting)s->endHunt();
+    if(onMap&&s->storyJump)s->focusing=true;
+    if(!onMap||!canFocus)s->focusing=false;
+    s->storyJump=page&&!std::strcmp(page,"story")&&!I(h,"@flag:questView")&&canFocus;
+    PubI(h,"kk.canFocus",canFocus);PubI(h,"kk.focusing",s->focusing);
+    if(!s->focusing)s->focusScale=0;
+    double half=(std::max(std::abs(px-tx)*.68,std::abs(py-ty)*.92)+pad)*std::pow(1.35,-s->focusScale);
+    double cx=(px+tx)*.5,cy=-(py+ty)*.5;
+    PubF(h,"kk.fx0",cx-half);PubF(h,"kk.fx1",cx+half);
+    PubF(h,"kk.fy0",cy-half);PubF(h,"kk.fy1",cy+half);
+    double span=r*std::pow(1.35,-s->scale);
+    double mx=s->focusing?cx:px,my=s->focusing?cy:-py;if(s->focusing)span=half;
+    PubF(h,"kk.vx0",mx-span);PubF(h,"kk.vx1",mx+span);
+    PubF(h,"kk.vy0",my-span);PubF(h,"kk.vy1",my+span);
+
+    // Map taps place your marker while placing. The sequence is missing until the first tap.
+    const int64_t seq = I(h, "@map_tap_seq");
+    if (s->tap_seq == -2) s->tap_seq = seq;
+    if (seq != s->tap_seq) {
+        if (seq >= 0 && mapPage && s->placing && live) {
+            const double fx = F(h, "@map_tap_x"), fy = -F(h, "@map_tap_y");
+            if (std::isfinite(fx) && std::isfinite(fy)) {
+                s->has_flag = true; s->flag_map = map; s->flag_x = fx; s->flag_y = fy;
+                s->placing = false; s->pick={fx,fy,-1};s->selected = kFlag; s->toast_ticks = 0;
+            }
+        }
+        s->tap_seq = seq;
+    }
+
+    // Marker slots.
+    std::vector<Slot> slots(kSlots);
+    int types[kSlots]{};
+    types[kFlag]=-1;
+    for(int p=kPlaces;p<kIcons;++p)types[p]=-2;
+    if (s->has_flag && s->flag_map == map) {
+        slots[kFlag] = {true, s->flag_x, s->flag_y, GFlag, "module:kk:x:Micon28:=64,64",
+                        "Minimap_Mapicon_Player_Navi", area_row};
+    }
+    // Landmark pictures, named after the nearest MapParam landmark or town of this area.
+    auto place_name = [&](double x, double y) -> std::string {
+        std::string best;
+        double bd = 45000;  // 450 m
+        for (const auto& l : kLandmarks)
+            if (l.area == area && std::hypot(l.x - x, l.y - y) < bd) { bd = std::hypot(l.x - x, l.y - y); best = l.name; }
+        for (const auto& m : kMaps) {
+            if (m.field != area || std::strncmp(m.row, "area", 4) != 0) continue;
+            const double d = std::hypot((m.lx + m.rx) / 2 - x, (m.ly + m.ry) / 2 - y);
+            if (d < bd) { bd = d; best = m.name; }
+        }
+        return best;
+    };
+    const double extent = live ? std::max(kMaps[map].rx - kMaps[map].lx, 1.0) : 1e6;
+    for (size_t i = 0; i < s->marks.size() && i < size_t(kNumPlaces) && live; ++i) {
+        const auto& mk = s->marks[i];
+        char key[160];
+        std::snprintf(key, sizeof key, "module:kk:Q:256:%d:kk:x:%s:=%d,%d", int(std::lround(extent / 1e4)),
+                      mk.tex.c_str(), int(std::lround(mk.w)), int(std::lround(mk.h)));
+        slots[size_t(kPlaces) + i] = {true, mk.x, mk.y, GPlace, key, place_name(mk.x, mk.y), area_row};
+    }
+    for (size_t i = 0; i < s->icons.size() && i < size_t(kNumIcons) && live; ++i) {
+        const auto& ic = s->icons[i];
+        const auto& bounds=kMaps[map];
+        if(town && (ic.x<bounds.lx || ic.x>bounds.rx || ic.y<bounds.ly || ic.y>bounds.ry)) continue;
+        types[kIcons+i]=ic.type;
+        const char* row = IconName(ic.type);
+        slots[size_t(kIcons) + i] = {true, ic.x, ic.y, GIcon, MiconKey(ic.type==32 || ic.type==36 ? ic.type : ic.type-1, 42), row ? row : "", area_row};
+    }
+    for (size_t i = 0; i < s->quests.size() && i < size_t(kNumQuests) && live; ++i) {
+        const auto& q = s->quests[i];
+        types[kQuests+i]=q.main?24:26;
+        slots[size_t(kQuests) + i] = {true, q.x, q.y, GQuest, MiconKey(q.main ? 23 : 25, 72),
+                                      q.main ? "Minimap_Mapicon_MainQuest" : "Minimap_Mapicon_SubQuest", area_row};
+    }
+    if(live&&s->track.type>=atlas::medalType&&s->tracked>=0){
+        int index=s->track.type-atlas::medalType;uint8_t taken=1;
+        auto instance=mem.P(world+0x170),owner=game::Mem::Heap(instance)?mem.P(instance+0x1ed8):0;
+        if(index<360&&game::Mem::Heap(owner)&&game::Mem::Heap(s->medalSave)&&mem.P(owner+0x100)==s->medalSave&&
+           atlas::medals[index]==area&&mem.Read(s->medalSave+0x51ee8+index,taken)&&!taken){
+            slots[kMedal]={true,s->track.x,s->track.y,GIcon,atlas::medalIcon+":=64,64","MSG_TrainingField_DMedal",area_row};
+            types[kMedal]=s->track.type;
+        }
+    }
+    // Preserve a pin by game type and location, never by its transient slot.
+    auto resolve=[&](int64_t& index,const Instance::Location& pin){
+        if(index<0)return;
+        double nearest=500;index=kNone;
+        for(int i=0;i<kSlots;++i)if(slots[i].on&&types[i]==pin.type){
+            double d=std::hypot(slots[i].x-pin.x,slots[i].y-pin.y);
+            if(d<nearest){nearest=d;index=i;}
+        }
+    };
+    const bool wasTracked=live&&s->tracked>=0;
+    resolve(s->selected,s->pick);resolve(s->tracked,s->track);
+    auto nearestSlot=[&](int type){
+        int best=-1;double d=1e12;
+        if(live&&type>0)for(int i=0;i<kSlots;++i)if(slots[i].on&&types[i]==type){
+            double dist=std::hypot(slots[i].x-px,slots[i].y-py);
+            if(dist<d){best=i;d=dist;}
+        }
+        return best;
+    };
+    // Arrived at a tracked marker: stop tracking it and offer the nearest other one of its kind.
+    {
+        auto& al=s->alerts;
+        const bool own=!s->hunting&&s->track.type<atlas::medalType;
+        bool here=false;
+        if(own&&live&&s->tracked>=0){
+            al.follow(s->track.type,s->track.x,s->track.y);
+            here=al.reached(px,py);
+        }else if(own&&wasTracked&&al.target==s->track.type&&al.armed&&al.last<=30*Alerts::yd)here=true; // picked up
+        else if(!live||s->hunting)al.offer=0;
+        if(here){
+            const int type=s->track.type;
+            al.arrive();s->tracked=kNone;s->pulses=0;
+            s->toast="You've arrived!";s->toast_ticks=150;
+            if(type!=-1&&type!=24&&type!=26){
+                double best=1e12;
+                for(int i=0;i<kSlots;++i)if(slots[i].on&&types[i]==type&&!al.visited(slots[i].x,slots[i].y)){
+                    double d=std::hypot(slots[i].x-px,slots[i].y-py);
+                    if(d<best){best=d;al.next={slots[i].x,slots[i].y};}
+                }
+                if(best<1e12)al.offer=Alerts::offerTicks;
+            }
+        }
+        if(s->tracked>=0||s->selected>=0||s->key_open||s->placing)al.offer=0;
+    }
+    if(s->hunting){
+        if(s->balls<128&&s->lastBalls<128&&(s->balls&~s->lastBalls)){
+            unsigned got=s->balls&~s->lastBalls;
+            int star=1;while(!(got&1)){got>>=1;++star;}
+            s->toast=s->balls==127?"All seven Dragon Balls collected!":got==1?std::to_string(star)+"-Star Ball collected!":"Dragon Balls collected!";
+            s->toast_ticks=125;s->tracked=s->selected=kNone;s->offerBall=true;
+            if(s->balls==127)s->endHunt();
+        }
+        if(s->balls<128)s->lastBalls=s->balls;
+        int candidate=nearestSlot(28);
+        if(s->hunting&&s->offerBall&&s->tracked<0&&s->selected<0&&candidate>=0&&s->toast_ticks<80){
+            s->pick={slots[candidate].x,slots[candidate].y,28};
+            s->selected=candidate;s->offerBall=false;s->pulses=64;
+        }
+    }
+    PubI(h,"kk.hunt",s->hunting);
+    PubT(h,"kk.huntText",Text(366,94,30,'c',"FFDA57","-",s->tracked>=0?"Tracking ball":nearestSlot(28)<0?"None in this area":"Find nearest"));
+    int nearby=nearestSlot(26),source=nearestSlot(s->journal.source);
+    PubI(h,"kk.hasSource",source>=0?s->journal.source:0);
+    PubI(h,"kk.nearby",nearby>=0);
+    // A blue marker here or a substory in progress puts the dot on the Story tab.
+    if(nearby>=0)s->alerts.questHold=120;else if(s->alerts.questHold>0)--s->alerts.questHold;
+    {
+        unsigned away=atlas::substoryAreas(*s,mem,world),local=0;
+        if(int here=atlas::home(s->area);here>=0)local=away&(1u<<atlas::dest[here].area);
+        away&=~local;
+        PubI(h,"kk.subDot",live&&(s->alerts.questHold>0||s->alerts.quests>0||local));
+        PubI(h,"kk.subHere",local!=0);
+        PubI(h,"kk.away",away!=0);
+        PubI(h,"kk.awayDot",away&&worldOpen);
+    }
+    if(s->alerts.openSubs&&mapPage){s->alerts.openSubs=false;s->alerts.subsOnly=true;s->atlas.command=1;}
+    if(nearby>=0){
+        auto& sl=slots[nearby];
+        int yards=int(std::round(std::hypot(sl.x-px,sl.y-py)/914.4))*10;
+        PubT(h,"kk.nearText",Text(726,72,32,'l',"FFF4D6","-","Nearest substory marker    /    "+std::to_string(yards)+" yd"));
+    }
+    int dest=s->journal.request==1?nearby:s->journal.request==2?source:-1;
+    if(dest>=0){
+        s->track={slots[dest].x,slots[dest].y,types[dest]};s->tracked=dest;
+        s->selected=kNone;s->focusing=false;s->key_open=false;s->placing=false;s->pulses=64;
+        s->journal.go=40;
+    }
+    s->journal.request=0;
+    PubI(h,"kk.onQuest",nearby>=0&&s->tracked==nearby);
+    PubI(h,"kk.onSource",source>=0&&s->tracked==source);
+    auto category=[](int type){
+        if(type>=atlas::medalType)return 2;
+        switch(type){
+          case -1:return 0;
+          case 24:case 26:return 1;
+          case 6:case 7:case 8:case 33:case 60:return 2;
+          case 30:case 31:case 32:case 34:case 35:case 36:case 40:return 3;
+          case 1:case 2:case 3:case 10:case 17:case 18:return 4;
+          case 28:return 5;
+          case 5:return 6;
+          case 15:case 16:case 25:case 27:case 39:case 48:return 7;
+          default:return 8;
+        }
+    };
+    int totals[9]{},seen[9]{};
+    if(s->community.save&&s->visitSave!=s->community.save){
+        s->visited.clear();s->visitSave=s->community.save;
+    }
+    auto& visits=s->visited[map];
+    for(int i=0;i<kSlots;++i){
+        const Slot& sl=slots[i];
+        const int type=types[i],g=category(type);
+        bool found=false;
+        if(sl.on && g){
+            ++totals[g];
+            for(auto& v:visits)if(v.type==type&&std::hypot(v.x-sl.x,v.y-sl.y)<500){found=true;break;}
+            if(!found&&live&&std::hypot(sl.x-px,sl.y-py)<=1828.8&&visits.size()<2048){
+                visits.push_back({sl.x,sl.y,type});found=true;
+            }
+            if(found)++seen[g];
+        }
+        bool visible=s->isolate?s->isolate==g:!(s->hidden&(1<<g));
+        bool shown=sl.on&&(s->hunting?type==28:(!g||type==24||s->tracked==i||s->selected==i||(visible&&(!s->unvisited||!found))));
+        s->shown[i]={sl.x,sl.y,shown?type:0};
+        const std::string k = "kk.m" + std::to_string(i);
+        PubF(h, k + ".x", sl.x);
+        PubF(h, k + ".y", -sl.y);
+        PubT(h, k + ".pin", shown && sl.group != GPlace ? sl.icon : "");
+        PubT(h, k + ".place", shown && sl.group == GPlace ? sl.icon : "");
+        PubI(h, k + ".kind", shown ? sl.group : -1);
+    }
+    // Straight-line distance, in steps that keep the number of distinct text pictures low.
+    auto meters = [&](const Slot& sl) {
+        const double m = std::hypot(sl.x - px, sl.y - py) / 91.44;
+        const double step = m < 100 ? 5 : m < 1000 ? 10 : 50;
+        return int64_t(std::lround(m / step) * step);
+    };
+    auto title = [&](const Slot& sl) {
+        return sl.title.empty() ? Text(623, 56, 40, 'l', "FFD056", "s2A1206", "Place")
+                                : Msg(623, 56, 40, 'l', "FFD056", "s2A1206", sl.title);
+    };
+
+    atlas::sample(*s,mem,slots,types,px,py,mapPage,world,field,state,available,travel);
+    // Selection ring.
+    const int64_t focus = s->focusing&&mainIndex>=0?kQuests+mainIndex:s->selected >= 0 ? s->selected : s->tracked;
+    const Slot* fs = focus >= 0 && live ? &slots[size_t(focus)] : nullptr;
+    PubI(h, "kk.ring", fs ? 0 : -1);
+    if(s->focusing&&!s->focusedLast)s->pulses=64;
+    s->focusedLast=s->focusing;
+    if(s->pulses)--s->pulses;
+    PubT(h,"kk.ringSrc",(s->focusing||s->hunting)&&s->pulses?"module:kk:ring"+std::to_string(std::abs((s->pulses/4)%8-4)):"module:kk:ring");
+    PubF(h, "kk.ring.x", fs ? fs->x : 0);
+    PubF(h, "kk.ring.y", fs ? -fs->y : 0);
+
+    // Tracking chip (image widget: it keeps its last picture while the next distance decodes).
+    const bool chip = live && !s->placing && !s->key_open && !s->focusing && s->tracked >= 0 && s->selected < 0;
+    PubI(h, "kk.chipOn", chip ? 1 : 0);
+    if (chip) {
+        const Slot& t = slots[size_t(s->tracked)];
+        int bearing=int(std::lround(std::atan2(t.x-px,py-t.y)*36/3.141592653589793)+72)%72*5;
+        PubT(h,"kk.direction","module:kk:x:Micon20:=70,70:r"+std::to_string(bearing));
+        PubT(h, "kk.chip", Msg(580, 56, 30, 'c', "FFDD76", "-",
+                               (t.title.empty() ? area_row : t.title) + "|   \xC2\xB7   " + std::to_string(meters(t)) + " yd"));
+    }
+
+    // "Arrived" bar with the next marker of the same kind.
+    {
+        auto& al=s->alerts;int nx=-1;
+        if(al.offer>0&&live){
+            if(mapPage)--al.offer;
+            for(int i=0;i<kSlots;++i)if(slots[i].on&&types[i]==al.kind&&Alerts::gap(slots[i].x,slots[i].y,al.next.x,al.next.y)<500){nx=i;break;}
+            if(nx<0)al.offer=0;
+        }
+        const bool bar=nx>=0&&!chip&&!s->focusing;
+        PubI(h,"kk.nextOn",bar?1:0);
+        if(bar)PubT(h,"kk.next",Msg(330,56,28,'l',"FFF4D6","-",(slots[nx].title.empty()?area_row:slots[nx].title)+"|   "+std::to_string(meters(slots[nx]))+" yd"));
+    }
+
+    // Detail card (design C).
+    const bool card = s->selected >= 0 && live;
+    PubI(h, "kk.card", card ? 1 : 0);
+    if (card) {
+        const Slot& sl = slots[size_t(s->selected)];
+        std::string icon = sl.icon;
+        if (sl.group == GPlace) icon = "module:" + icon.substr(icon.find("kk:x:")) ;
+        PubT(h, "kk.card.icon", icon.substr(0, icon.rfind(':')) + ":=96,96");
+        PubT(h, "kk.card.title", title(sl));
+        PubT(h, "kk.card.body", Msg(623, 44, 28, 'l', "FFF9ED", "-", sl.body + "|   \xC2\xB7   " + std::to_string(meters(sl)) + " yd"));
+        PubT(h, "kk.card.btn", Text(150, 50, 30, 'c', "291302", "-",
+                                    s->selected == kFlag ? "Remove" : s->tracked == s->selected ? "Untrack" : "Track"));
+    }
+    PubI(h, "kk.placing", s->placing ? 1 : 0);
+    PubI(h, "kk.keyOpen", s->key_open && !card ? 1 : 0);
+    if (s->toast_ticks > 0) --s->toast_ticks;
+    PubT(h, "kk.toast", s->toast_ticks > 0 ? Text(760, 64, 32, 'c', "FFDD76", "-", s->toast) : "");
+    PubI(h, "kk.toastOn", s->toast_ticks > 0 && !chip && s->alerts.offer<=0 ? 1 : 0);
+    PubI(h, "kk.gameMap", s->game.ok ? 1 : 0);
+    int enabled=0;
+    for(int i=1;i<=8;++i){
+        auto k=std::to_string(i);
+        bool on=s->isolate?s->isolate==i:!(s->hidden&(1<<i));
+        enabled+=on;
+        PubI(h,"kk.filter"+k,on);
+        PubT(h,"kk.visit"+k,Text(138,48,28,'c',totals[i]&&seen[i]==totals[i]?"AEFF77":"FFDA57","-",
+            std::to_string(seen[i])+" / "+std::to_string(totals[i])));
+    }
+    PubI(h,"kk.sheet",s->key_open?s->sheet:0);
+    PubT(h,"kk.filterTitle",Text(366,94,33,'c',"FFF1D1","-",s->unvisited?"Unvisited":enabled==8?"Filters":"Filters   "+std::to_string(enabled)+" / 8"));
+
+}
+
+void Tick(void*, const EdenDsmodHostApi*) {}
+
+void Configure(void*, const EdenDsmodHostExtensions*) {}
+
+EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
+    auto* s = static_cast<Instance*>(p);
+    const std::string a = action ? action : "";
+    auto say = [&](const std::string& t) { s->toast = t; s->toast_ticks = 105; };
+    if(a.size()==9&&a.rfind("kk.line.",0)==0&&a.back()>='0'&&a.back()<='2'&&arg>=1&&arg<=3&&!s->route.goal){
+        int slot=a.back()-'0';
+        if(arg==slot+1)return EDEN_DSMOD_FALSE;
+        s->lineRequest=int(arg)*10000+4999+slot*1000;
+        return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.kit"&&arg>=1&&arg<=6&&!s->kitRequest){s->kitRequest=int(arg);return EDEN_DSMOD_TRUE;}
+    if(a.size()==9&&a.rfind("kk.join.",0)==0)return s->route.join(a.back()-'0',int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
+    if(a=="kk.party")return s->route.select(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
+    if(a=="kk.assign"){
+        if(arg<1||arg>6||s->bagEdit.command)return EDEN_DSMOD_FALSE;
+        s->bagEdit.command=int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.bag"){
+        if(arg<=0||s->bagGroup<0)return EDEN_DSMOD_FALSE;
+        s->bagPick=int(arg);s->bagDirty=true;s->recovery.notice=0;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.tree"){
+        if(arg<1||arg>15)return EDEN_DSMOD_FALSE;
+        s->touch.command=int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.next"){
+        auto& al=s->alerts;
+        if(al.offer<=0)return EDEN_DSMOD_FALSE;
+        al.offer=0;
+        if(arg==1){
+            s->track={al.next.x,al.next.y,al.kind};s->tracked=0;s->selected=kNone;s->pulses=64;s->toast_ticks=0;
+        }
+        return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.awaySubs"){s->alerts.openSubs=true;s->journal.go=40;return EDEN_DSMOD_TRUE;}
+    if(a=="kk.home"){  // the Map tab while on the map: back to the plain map
+        s->atlas.command=3;s->endHunt();
+        s->key_open=s->placing=false;s->selected=kNone;s->toast_ticks=0;
+        return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.at"||a=="kk.areaInfo"){
+        s->atlas.command=a=="kk.areaInfo"?2:int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.pinQuest"){s->journal.toggle=true;s->community.dirty=true;return EDEN_DSMOD_TRUE;}
+    if(a=="kk.nearQuest"){s->journal.request=int(arg);return EDEN_DSMOD_TRUE;}
+    if(a=="kk.dismiss"){s->recap.dismiss=true;return EDEN_DSMOD_TRUE;}
+    if(a=="kk.hunt"){
+        if(s->hunting){s->endHunt();return EDEN_DSMOD_TRUE;}
+        if(s->balls==127){say("All seven Dragon Balls collected!");return EDEN_DSMOD_TRUE;}
+        if(s->map<0||s->balls==128)return EDEN_DSMOD_FALSE;
+        s->hunting=true;s->lastBalls=s->balls;s->offerBall=true;s->huntScale=s->scale;
+        s->hadTrack=s->tracked>=0;s->savedTrack=s->track;
+        s->selected=s->tracked=kNone;s->focusing=s->key_open=s->placing=false;s->toast_ticks=0;
+        return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.nearest"&&s->hunting){s->tracked=s->selected=kNone;s->offerBall=true;return EDEN_DSMOD_TRUE;}
+    if(a=="kk.focus"){s->focusing=!s->focusing;return EDEN_DSMOD_TRUE;}
+    if(a.rfind("kk.swap.",0)==0){
+        int dest=0;
+        auto group=[](int n){return n<=4?0:n<=8?1:n<=10?2:3;};
+        if(std::sscanf(a.c_str()+8,"%d",&dest)!=1||dest<1||dest>12||arg<1||arg>12||
+           arg==dest||group(int(arg))!=group(dest)||s->swapFrom)return EDEN_DSMOD_FALSE;
+        s->swapFrom=int(arg);s->swapTo=dest;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.recover"){
+        if(arg<1||arg>8||s->recovery.command)return EDEN_DSMOD_FALSE;
+        s->recovery.command=int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.equip"){
+        if(arg<1||arg>9||s->equip.cmd)return EDEN_DSMOD_FALSE;
+        s->equip.cmd=int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.learn"){
+        if(arg<1||arg>5||s->purchase.command)return EDEN_DSMOD_FALSE;
+        s->purchase.command=int(arg);s->community.dirty=true;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.quick")return s->quick.tap(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
+    if(a=="kk.layout"){
+        auto& c=s->community;
+        if(c.board<0||c.board>=7||c.step||c.drop>=0||arg<1||arg>7)return EDEN_DSMOD_FALSE;
+        c.layoutRequest=int(arg);c.dirty=true;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.undoSoul"){
+        auto& c=s->community;
+        if(!c.undo||c.step||c.drop>=0)return EDEN_DSMOD_FALSE;
+        c.fieldRequest=3;return EDEN_DSMOD_TRUE;
+    }
+    if(a.rfind("kk.drop.",0)==0){
+        auto& c=s->community;int v=-1;
+        if(c.panel||c.board<0||c.board>=7||c.step||c.drop>=0||arg<1||arg>=360||
+           std::sscanf(a.c_str()+8,"%d",&v)!=1||v<0||v/100!=c.board||
+           (v%100==99?arg<=200:v%100<=0||v%100>=progress::boards[c.board].count))return EDEN_DSMOD_FALSE;
+        c.drop=v;c.dropId=int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.previewSoul"){
+        auto& c=s->community;
+        if(c.board<0||arg<1||arg>=160||std::find(c.pool.begin(),c.pool.end(),int(arg))==c.pool.end())return EDEN_DSMOD_FALSE;
+        c.clear();c.preview=int(arg);c.slot=-2;c.details=true;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.soul")return s->community.select(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
+    if (a == "kk.sel") {
+        if (arg < 0 || arg >= kSlots || s->placing || s->key_open || !s->shown[arg].type) return EDEN_DSMOD_FALSE;
+        s->pick=s->shown[arg];
+        s->selected = s->selected == arg ? kNone : arg;
+        s->key_open = false;
+    } else if (a == "kk.close") {
+        s->selected = kNone;
+    } else if (a == "kk.track") {
+        if (s->selected < 0) return EDEN_DSMOD_FALSE;
+        if (s->selected == kFlag) {
+            s->has_flag = false;
+            if (s->tracked == kFlag) s->tracked = kNone;
+            say("Marker removed");
+        } else {
+            s->track=s->pick;
+            s->tracked = s->tracked == s->selected ? kNone : s->selected;
+            say(s->tracked >= 0 ? "Tracking" : "Stopped tracking");
+        }
+        s->selected = kNone;
+    } else if (a == "kk.place") {
+        s->placing = !s->placing;
+        s->selected = kNone;
+        s->key_open = false;
+        if (s->placing) say("Tap the map to place a marker");
+        else s->toast_ticks = 0;
+    } else if(a=="kk.key"||a=="kk.visitDone"){
+        s->endHunt();s->key_open=!s->key_open;s->sheet=a=="kk.key"?1:2;
+        s->selected=kNone;s->placing=false;s->toast_ticks=0;
+    } else if(a=="kk.filter"&&s->key_open){
+        if(arg==9){s->hidden=s->isolate=0;s->unvisited=false;s->key_open=false;}
+        else if(arg==10){s->hidden=s->isolate=0;s->unvisited=true;s->key_open=false;}
+        else if(arg>=1&&arg<=8){
+            if(s->sheet==2){s->isolate=int(arg);s->unvisited=false;s->key_open=false;}
+            else{
+                if(s->isolate)s->hidden=510^(1<<s->isolate);
+                s->isolate=0;s->unvisited=false;s->hidden^=1<<arg;
+            }
+        }else return EDEN_DSMOD_FALSE;
+    } else if(a=="kk.untrack"){
+        s->tracked=kNone;
+    } else if (a == "kk.maptap") {  // an empty map tap closes the card (placing is read in Sample)
+        if (!s->placing) { s->selected = kNone; s->key_open = false; }
+    } else if (a == "kk.me") {
+        s->selected = kNone;
+        s->placing = false;
+        s->key_open = false;
+    } else {
+        return EDEN_DSMOD_FALSE;
+    }
+    return EDEN_DSMOD_TRUE;
+}
+
+EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, void* receiver, EdenDsmodImageSink sink) {
+    auto* s = static_cast<Instance*>(p);
+    std::string k = key ? key : "";
+    if (k.rfind("module:", 0) == 0) k.erase(0, 7);
+    if (k.rfind("kk:", 0) != 0) return EDEN_DSMOD_FALSE;
+    if (k.rfind("kk:search:",0)==0) {
+        int r=0,level=0;
+        if (std::sscanf(k.c_str(),"kk:search:%d:%d",&r,&level)!=2 || r<1 || r>128 || level<0 || level>12) return EDEN_DSMOD_FALSE;
+        constexpr int n=256;
+        std::vector<uint8_t> px(n*n*4,0);
+        for(int y=0;y<n;++y)for(int x=0;x<n;++x){
+            const double d=r-std::hypot(x-127.5,y-127.5);
+            if(d<-.5)continue;
+            const double edge=std::clamp(d+.5,0.,1.);
+            const double width=std::max(1.,r*.032);
+            const double rim=std::clamp(width-d,0.,1.);
+            const double line=std::clamp(3*width-d,0.,1.);
+            auto o=&px[(y*n+x)*4];
+            o[0]=uint8_t((24+178*line)*(1-rim));
+            o[1]=uint8_t(255-180*rim);
+            o[2]=uint8_t(92+42*line-83*rim);
+            const double opacity=76+5*level+(242-76-5*level)*line;
+            o[3]=uint8_t((.57+.035*level)*edge*opacity);
+        }
+        sink(receiver,n,n,px.data(),px.size());
+        return EDEN_DSMOD_TRUE;
+    }
+    if (k == "kk:ring" || (k.size()==8 && k.substr(0,7)=="kk:ring" && k[7]>='0'&&k[7]<='4')) {  // the companion's own selection ring (no game art)
+        const int n = 104;
+        std::vector<uint8_t> px(size_t(n) * n * 4, 0);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x) {
+                const double d = std::hypot(x + .5 - n / 2.0, y + .5 - n / 2.0);
+                const double edge = std::clamp(n / 2.0 - 3 - d + .5, 0.0, 1.0);
+                const double line = std::clamp(2.5 - std::fabs(d - (n / 2.0 - 5 - (k.size()==8?(k[7]-'0')*4:0))), 0.0, 1.0);
+                uint8_t* o = &px[(size_t(y) * n + x) * 4];
+                const double a = std::max(line * .82, edge * .27);
+                o[0] = 255; o[1] = uint8_t(181 + line * 66); o[2] = uint8_t(33 + line * 145);
+                o[3] = uint8_t(std::lround(a * 255));
+            }
+        sink(receiver, n, n, px.data(), px.size());
+        return EDEN_DSMOD_TRUE;
+    }
+    std::lock_guard lock(s->mu);
+    if (host) s->CopyHost(host);  // the reader below goes through this copy
+    s->EnsureOpen();
+    kk::Image img;
+    if(k.rfind("kk:tn:",0)==0||k.rfind("kk:tbg:",0)==0){
+        if(!touch::draw(s->lib,k,img))return EDEN_DSMOD_FALSE;
+    }else if(k.rfind("kk:atlas:",0)==0){
+        if(!atlas::Paint{s->lib,img}.draw(s->atFrame))return EDEN_DSMOD_FALSE;
+    }else if (!(k.rfind("kk:story:",0)==0?StoryLogo(s->lib,k,img):k.rfind("kk:ball:",0)==0?BallImage(s->lib,k,img):progress::Draw(s->lib,k,img)) || img.Empty()) {
+        Log(&s->host, EDEN_DSMOD_LOG_WARNING, "no image for " + k);
+        return EDEN_DSMOD_FALSE;
+    }
+    constexpr char kArrow[]="kk:x:Micon20:=70,70:r";
+    const bool arrow=k.rfind(kArrow,0)==0;
+#ifdef KK_PROBE
+    if(arrow&&std::ifstream("kk-slowarrow").good())std::this_thread::sleep_for(std::chrono::milliseconds(150));
+#endif
+    sink(receiver, uint32_t(img.w), uint32_t(img.h), img.rgba.data(), img.rgba.size());
+    if(k.rfind("kk:atlas:",0)==0)s->atShown=unsigned(std::atoi(k.c_str()+9));
+    if(arrow)s->arrowLoads[size_t(std::atoi(k.c_str()+sizeof(kArrow)-1)/5%72)]++;
+    return EDEN_DSMOD_TRUE;
+}
+
+const EdenDsmodModuleApi kApi = {
+    EDEN_DSMOD_MODULE_ABI_VERSION,
+    sizeof(EdenDsmodModuleApi),
+    0,
+    EDEN_DSMOD_MODULE_ABI_HASH,
+    kTitle,
+    "Kakarot companion",
+    EDEN_DSMOD_CAP_ROMFS_READ | EDEN_DSMOD_CAP_EXTENSIONS,
+    SupportsBuild,
+    Create,
+    Destroy,
+    Sample,
+    Tick,
+};
+
+const EdenDsmodModuleExtensions kExt = {
+    EDEN_DSMOD_EXT_VERSION,
+    sizeof(EdenDsmodModuleExtensions),
+    EDEN_DSMOD_EXT_HASH,
+    Configure,
+    OnAction,
+    LoadImage,
+};
+
+}  // namespace
+
+#ifdef _WIN32
+#define KK_EXPORT __declspec(dllexport)
+#else
+#define KK_EXPORT __attribute__((visibility("default")))
+#endif
+extern "C" {
+KK_EXPORT const EdenDsmodModuleApi* eden_dsmod_get_module(uint32_t version, uint64_t hash) {
+    return version == EDEN_DSMOD_MODULE_ABI_VERSION && hash == EDEN_DSMOD_MODULE_ABI_HASH ? &kApi : nullptr;
+}
+KK_EXPORT const EdenDsmodModuleExtensions* eden_dsmod_get_extensions(uint32_t version, uint64_t hash) {
+    return version == EDEN_DSMOD_EXT_VERSION && hash == EDEN_DSMOD_EXT_HASH ? &kExt : nullptr;
+}
+}

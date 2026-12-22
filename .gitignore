@@ -1,0 +1,20 @@
+out/
+build/
+native/kk/eden/
+__pycache__/
+*.pyc
+a.out
+# never commit game files, keys or anything extracted from the game
+*.xci
+*.nsp
+*.nca
+*.nso
+*.keys
+*.key
+*.tik
+*.cert
+*.pak
+*.uasset
+*.uexp
+*.ubulk
+*.locres
