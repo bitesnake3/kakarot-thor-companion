@@ -1,3 +1,10 @@
+// Message row with a skill's name. Some skills share the name of another one.
+static std::string SkillRow(const std::string& id) {
+#define NAME(skill,row) if(id==skill)return row;
+#include "kk_names_gen.inc"
+#undef NAME
+    return "MSG_"+id;
+}
 // v1.70. Progress reads only. Field edits are isolated in kk_field_board.inc.
 namespace progress {
 using game::U;

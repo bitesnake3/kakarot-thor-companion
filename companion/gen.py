@@ -16,7 +16,7 @@ from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS
 
 ROOT=Path(__file__).resolve().parents[1]
 TITLE='010051C0134F8000'
-VERSION='1.30.1'
+VERSION='1.31.0'
 RUNTIME=17
 OUT=ROOT/'out'
 BUILDER=Path(os.environ.get('EDEN_COMPANIONS',ROOT.parent/'eden-duo-companions'))/'tools/build_dualscreen_package.py'

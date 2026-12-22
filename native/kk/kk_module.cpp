@@ -143,7 +143,7 @@ struct CommunityState {
 // item list or skill tree. Never retry Select if the game doesn't respond.
 struct OpenMenu {
     int goal=0,step=0,age=0,stable=0;
-    bool finished=false;
+    bool finished=false,leaving=false;
     game::U world=0,actor=0,top=0;
     // Party changes run through the game's own picker. Never write actor pointers
     // or the saved lineup. Match every cursor transition before the next pulse.
@@ -177,6 +177,8 @@ struct OpenMenu {
         if(!id)return i==count-1&&roster[i]==(U(1)<<40)&&goal>4&&original[goal-4]?15:0;
         if(roster[i]>>32||original[goal-4]==id)return 0;
         if(goal==4&&id!=25&&id!=42&&id>10)return 0;
+        // As a support the leader would leave his own slot empty, and the game then keeps its menu open.
+        if(goal>4&&id==original[0])return 0;
         return portrait(id);
     }
     int rowIndex(int visible)const{
@@ -205,7 +207,7 @@ struct OpenMenu {
         // A leader change replaces the pawn and briefly tears down the HUD.
         // Wait for the same main menu and the expected new leader before closing.
         if(step==8){
-            if(!page||std::strcmp(page,"lineup")||request!=routeGoal||world!=w||++age>300||
+            if(!page||(std::strcmp(page,"lineup")&&!leaving)||request!=routeGoal||world!=w||++age>300||
                (menu&&menu!=top)||value("fight.count")>0)return stop();
             if(!menu||party||value("pc.topVis")!=3||!game::Mem::Heap(who)||
                game::U(value("fight.hero"))!=who||game::U(value("fight.world"))!=w||
@@ -218,7 +220,10 @@ struct OpenMenu {
             if(++stable<72)return 0;
             stop();return 5;
         }
-        if(!page||request<1||request>6||std::strcmp(page,request==1?"items":request==3?"tree":"lineup")||
+        // Another tab was opened while the game's party menu was up: finish what was confirmed, or cancel, and close it.
+        if(page&&goal>=4&&std::strcmp(page,"lineup"))leaving=true;
+        if(leaving&&step==5&&!command){command=15;choice=redirect=-1;}
+        if(!page||request<1||request>6||(!leaving&&std::strcmp(page,request==1?"items":request==3?"tree":"lineup"))||
            !game::Mem::Heap(w)||!game::Mem::Heap(who)||game::U(value("fight.hero"))!=who||
            game::U(value("fight.world"))!=w||value("fight.count")!=0||value("fight.enemyVisibility")!=1)return stop();
         if(!goal){

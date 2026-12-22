@@ -21,6 +21,7 @@ source=r'''
 #include <functional>
 using namespace std;
 using U=uint64_t;
+static std::string SkillRow(const std::string& id){return "MSG_"+id;}
 namespace game {using U=uint64_t;}
 ''' +section('kk_module.cpp','struct TreePurchase {','struct Recovery {')+section('kk_progress.inc','struct Node {','#include "kk_progress_gen.inc"')+r'''
 struct Dependency {const char* parent;const char* child;int level;};

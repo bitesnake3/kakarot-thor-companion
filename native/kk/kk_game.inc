@@ -73,6 +73,11 @@ struct State {
         const U chunk_ptr = m.P(objects + 8ull * (i >> 16));
         return Mem::Heap(chunk_ptr) ? m.P(chunk_ptr + 24ull * (i & 0xFFFF)) : 0;
     }
+    // The widget's Slate weak references have strong owners only while it is shown.
+    static bool OnScreen(const Mem& m, U widget) {
+        const U ctrl=m.P(widget+0xe0), viewport=m.P(widget+0x210);
+        return Mem::Heap(ctrl) && Mem::Heap(viewport) && int(m.D(ctrl+8))>0 && int(m.D(viewport+8))>0;
+    }
     bool Alive(const Mem& m, const Ref& r) const { return r.ptr && Item(m, r.index) == r.ptr; }
 
     bool Check(const Mem& m) {
@@ -150,7 +155,8 @@ struct State {
                 if (k == k_party && !(m.D(o+8) & 0x30)) {
                     uint8_t vis=0;
                     if (m.Read(o+0xc3,vis) && vis==3) {
-                        if (m.ObjName(o)=="Start_Party_C") party={i,o};
+                        // A closed screen stays in memory until the next clean-up. Never swap the one on screen for it.
+                        if (m.ObjName(o)=="Start_Party_C" && (OnScreen(m,o) || !Alive(m,party) || !OnScreen(m,party.ptr))) party={i,o};
                     }
                 }
                 if (k != k_icon && k != k_point && k != k_navi && k != k_map) continue;

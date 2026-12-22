@@ -111,10 +111,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
             if(id=="C001A_S_SKL019")custom="Transcendent Kamehameha";
             if(id=="C002A_S_SKL002_LB")custom="Ultimate Rapid-Fire Ki Wave";
             if(id=="C028A_S_SKL006_LB")custom="Limit Breaker Masenko";
-            if(id=="C003A_S_SKL013")id="C001A_S_SKL014";
-            if(id=="C003A_S_SKL014")id="C001A_S_SKL015";
-            if(id=="C036A_S_SKL003")id="C028A_S_SKL002";
-            list.push_back({pair,src,custom.empty()?Msg(502,60,32,'l',"FFF6D6","-",know?passiveTitle(id):"MSG_"+id):
+            list.push_back({pair,src,custom.empty()?Msg(502,60,32,'l',"FFF6D6","-",know?passiveTitle(id):SkillRow(id)):
                 Text(502,60,32,'l',"FFF6D6","-",custom)});
             return true;
         };
@@ -263,7 +260,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         bool swap=!remove&&q.choices[q.selected].source>=0;
         label("Prompt",remove?"Unequip this skill?":swap?"Exchange these slots?":"Equip this skill?",510,66,32);
         U key=remove?current[pos]:q.choices[q.selected].id;
-        string id=Name(m,key),title=know?passiveTitle(id):"MSG_"+id;
+        string id=Name(m,key),title=know?passiveTitle(id):SkillRow(id);
         for(auto& n:nodes)if(n.actor==actor&&id==n.skill&&*n.title){title=n.title;break;}
         PubT(h,"kk.quickDesc",key?"module:kk:desc:"+title:"");
         float cost=0;

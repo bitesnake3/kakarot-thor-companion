@@ -204,7 +204,7 @@ void UpgradeList(Instance& s,const Mem& m,U save,int actor,const std::vector<str
         s.progressInts["kk.upPick"+k]=i<int(list.size())?nodePick(list[i].target):0;
         if(i>=int(list.size()))continue;
         auto& e=list[i];
-        s.progressText["kk.upName"+k]=e.key=="C001A_S_SKL019"?Text(605,83,32,'l',"FFF4D6","-","Transcendent Kamehameha"):Msg(605,83,34,'l',"FFF4D6","-",e.target?e.target->title:"MSG_"+e.key);
+        s.progressText["kk.upName"+k]=e.key=="C001A_S_SKL019"?Text(605,83,32,'l',"FFF4D6","-","Transcendent Kamehameha"):Msg(605,83,34,'l',"FFF4D6","-",e.target?e.target->title:SkillRow(e.key));
         s.progressText["kk.upState"+k]=Text(349,83,29,'r',e.ready?"B5F46B":"FFDA57","-",e.status);
     }
 }

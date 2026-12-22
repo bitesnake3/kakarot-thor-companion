@@ -9,7 +9,7 @@ from field import text,tex,msg
 # Character portrait stems. Read the texture assigned by the HUD's material.
 PORTRAITS=[('Pcl00','Piccolo'),('Gok00','Goku'),('Ghn00','Gohan'),('Ghn01','Gohan'),
            ('Vgt00','Vegeta'),('Krr00','Krillin'),('Ymc00','Yamcha'),('Trk00','Trunks'),
-           ('Tsh00','Tien'),('Gtn00','Goten'),('A1800','Android 18'),('Coz00','Chiaotzu'),('Ghn12','Gohan')]
+           ('Tsh00','Tien'),('Gtn00','Goten'),('A1800','Android 18'),('Coz00','Chiaotzu'),('Ghn12','Gohan'),('Trk01','Kid Trunks'),('Gtk00','Gotenks')]
 # The module follows the game's HUD, so outfits and forms match.
 FACES={'fight.who':'kk.face0','fight.ally0Who':'kk.face1','fight.ally1Who':'kk.face2','pc.who':'kk.faceP','pc.owner':'kk.faceO'}
 from pathlib import Path
@@ -17,9 +17,11 @@ def skill_ids(kind):
     path=Path(__file__).resolve().parents[1]/'native/kk/kk_skills.inc'
     return [line.split('"')[1] for line in path.read_text().splitlines() if line.startswith(kind+'(')]
 MOVES=skill_ids('MOVE')
-# Vegeta shares the game's English God and Blue message rows with Goku.
-FORM_MESSAGES={'C003A_S_SKL013':'C001A_S_SKL014','C003A_S_SKL014':'C001A_S_SKL015'}
-FORMS=[FORM_MESSAGES.get(key,key) for key in skill_ids('FORM')]
+# Some skills share the name of another one (tools/skillnames.py).
+NAMES=dict(line.split('"')[1::2] for line in (Path(__file__).resolve().parents[1]/'native/kk/kk_names_gen.inc').read_text().splitlines() if line.startswith('NAME('))
+def message(skill):
+    return NAMES.get(skill,'MSG_'+skill)
+FORMS=skill_ids('FORM')
 ASSISTS=MOVES
 # Only texture identifiers and short HUD signatures. All artwork and display strings
 # are resolved by the player's local module, including the specific portrait variant.
@@ -57,7 +59,7 @@ TARGETS=[["Cpl001A",4,71,117,107],
          ["Cpl069A",6,66,115,101]]
 CHORDS=[a+k for a in 'LRTI' for k in 'XYAB']
 # AT_CharacterBase.CharacterType, separate from the save's character index.
-ACTORS={1:2,2:2,3:3,4:4,5:13,6:13,7:13,8:5,9:5,10:5,21:6,22:7,23:9,24:12,25:1,42:8,43:8,47:11,52:10}
+ACTORS={1:2,2:2,3:3,4:4,5:13,6:13,7:13,8:5,9:5,10:5,21:6,22:7,23:9,24:12,25:1,42:8,43:14,47:11,52:10,106:15}
 def ally_status(ws,i,x,y,tx,ty,width,visible=None,portrait_size=147):
     prefix='fight.ally'+str(i)
     show=dict(hide_bind=visible or 'fight.support'+str(i),keep_min=1,keep_max=1,x_bind='mL'+str(i))
@@ -73,7 +75,7 @@ def move_sources(width,height,size,fallback,empty='',rows=MOVES):
     # The base English message table predates these update-only rows.
     extra={'C001A_S_SKL019':'Transcendent Kamehameha','C002A_S_SKL002_LB':'Ultimate Rapid-Fire Ki Wave','C028A_S_SKL006_LB':'Limit Breaker Masenko'}
     return [base,text(width,height,size,empty,'CFAF97') if empty else base]+[
-        text(width,height,size,extra[row],'FFF9ED','l','s190900') if row in extra else msg(width,height,size,'MSG_'+row,'FFF9ED','l','s190900') for row in rows]
+        text(width,height,size,extra[row],'FFF9ED','l','s190900') if row in extra else msg(width,height,size,message(row),'FFF9ED','l','s190900') for row in rows]
 
 
 def reader(at,controller,names):

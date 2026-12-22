@@ -161,7 +161,7 @@ class Screen:
             else:self.choices([x+22,y+(h-58)//2,58,58],'fight.'+k+'Icon',[icon(i) for i in (0,1,5)],g)
         width=w-badge-50
         if form:
-            src=[text(width,h,32,'Empty',DARK)]+[(text(width,h,33,'Potara',DARK) if s=='C001A_S_SKL018' else msg(width,h,33,'MSG_'+s,DARK)) for s in battle.FORMS]+[text(width,h,32,'Form '+str(slot-4),DARK)]
+            src=[text(width,h,32,'Empty',DARK)]+[(text(width,h,33,'Potara',DARK) if s=='C001A_S_SKL018' else msg(width,h,33,battle.message(s),DARK)) for s in battle.FORMS]+[text(width,h,32,'Form '+str(slot-4),DARK)]
             bind=self.calc('pc.form'+k[1],f'fight.form{k[1]} ? (fight.formName{k[1]} > 0 ? fight.formName{k[1]} : {len(battle.FORMS)+1}) : 0')
             self.choices([x+badge+24,y,width,h],bind,src,g)
         else:
@@ -242,7 +242,7 @@ class Screen:
         self.own(33,283,chrome.panel(1174,122),g)
         for c in range(3):
             guard=self.cond(f'pc.edit && {pick} > {4*c} && {pick} <= {4*c+4}')
-            sources=battle.move_sources(1090,110,42,'Unidentified skill','Empty',battle.MOVES if c==0 else battle.ASSISTS) if c!=1 else [text(1090,110,40,'Empty')]+[(text(1090,110,40,'Potara') if s=='C001A_S_SKL018' else msg(1090,110,40,'MSG_'+s)) for s in battle.FORMS]+[text(1090,110,40,'Transformation')]
+            sources=battle.move_sources(1090,110,42,'Unidentified skill','Empty',battle.MOVES if c==0 else battle.ASSISTS) if c!=1 else [text(1090,110,40,'Empty')]+[(text(1090,110,40,'Potara') if s=='C001A_S_SKL018' else msg(1090,110,40,battle.message(s))) for s in battle.FORMS]+[text(1090,110,40,'Transformation')]
             binds=[('pc.form'+k if c==1 else 'fight.'+('R' if c==2 else '')+k+'Move') for k in 'XYAB']
             bind=self.calc(f'pc.equipped{c}',''.join(f'{pick} == {4*c+i+1} ? {b} : ' for i,b in enumerate(binds))+'0')
             self.choices([78,289,1090,110],bind,sources,guard)
@@ -316,11 +316,12 @@ class Screen:
             self.txt(x+143,93,196,50,'Empty',28,CREAM,'l',self.cond(f'{choose} && {key} == 0'))
             drop=self.action('pickDrop'+str(i),kind='module',action='kk.join.'+str(i),argument='$payload')
             self.ws.append(dict(type='rect',rect=[x,26,377,153],color='#00000000',frame=5,drop_action=drop,highlight_color='#FFBEFF47',**gate(choose)))
-        self.txt(40,644,1160,73,'Drag portraits to swap. Tap a slot to browse the roster.',31,CREAM,'c',idle)
+        self.txt(40,644,1160,73,'Drag portraits to swap. Tap a slot to browse the roster.',31,CREAM,'c',self.cond(idle+' && pc.top == 0'))
+        self.txt(40,515,1160,98,'Close the game menu to change your party.',33,GOLD,'c',self.cond(idle+' && pc.top != 0 && @flag:cmd.open == 0'))
         self.shortcut(302,759,636,110,'Open Party in game',2,idle)
         def pick(i):
             return self.action('lineup'+str(i),kind='module',action='kk.party',argument=i)
-        actors=battle.PORTRAITS+[('Trk01','Kid Trunks')]
+        actors=battle.PORTRAITS
         def card(key,x,y,w,h,g,face):
             self.own(x,y,chrome.slab(w,h,'#482419','#c58343'),g)
             size=h-16

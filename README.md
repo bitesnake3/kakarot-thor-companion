@@ -16,7 +16,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 Signs tell you when something is waiting: a blue dot for side quests here or in another area, and a red number for skills you can afford.
 
-Moves and transformations appear only once your fighter has them. Until a save has loaded, one waiting screen is shown.
+Moves and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. Until a save has loaded, one waiting screen is shown.
 
 ## Screenshots
 
@@ -40,7 +40,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.30.1 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.26.6.
+Version 1.31.0 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.26.6.
 
 ## Install
 

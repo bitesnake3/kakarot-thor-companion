@@ -377,9 +377,11 @@ void Loadout(const game::Mem& m, Instance& s) {
             case 3: case 4: case 5: case 6: case 7: return 1;
             case 8: case 9: case 10: return 2;
             case 21:return 3; case 22:return 4; case 23:return 5; case 24:return 6;
-            case 25:return 7; case 42:case 43:return 8; case 47:return 10; case 52:return 11;
-            default:return -1;
+            case 25:return 7; case 42:return 8; case 43:return 9; case 47:return 10; case 52:return 11;
         }
+        // Fused fighters have records of their own: Gotenks (cpl042, cpl042B) and Vegito (cpl043).
+        auto fused=m.ObjName(m.P(actor+16));
+        return fused.rfind("AT_Character_cpl042",0)==0?12:fused.rfind("AT_Character_cpl043",0)==0?13:-1;
     };
     auto read=[&](int index,unsigned offset,bool form) {
         if(index<0) return 0;
@@ -394,15 +396,16 @@ void Loadout(const game::Mem& m, Instance& s) {
         return 0;
     };
     // Render only equipped labels. Each layout has its own canvas size.
-    auto publish=[&](std::string key,int idx,int w,int height,int px) {
+    auto publish=[&](std::string key,int idx,int w,int height,int px,const std::string& fusion="") {
         std::string label, id=idx>=2 ? attacks[idx-2] : "";
+        if(!idx&&fusion.rfind("C04",0)==0)id=fusion;
         if(idx==1) label="Empty";
-        else if(!idx) label="Unknown skill";
+        else if(id.empty()) label="Unknown skill";
         else if(id=="C001A_S_SKL019") label="Transcendent Kamehameha";
         else if(id=="C002A_S_SKL002_LB") label="Ultimate Rapid-Fire Ki Wave";
         else if(id=="C028A_S_SKL006_LB") label="Limit Breaker Masenko";
         PubT(h,"kk.move"+key+std::to_string(height),label.empty()
-            ? Msg(w,height,px,'l',"FFF9ED","s190900","MSG_"+id)
+            ? Msg(w,height,px,'l',"FFF9ED","s190900",SkillRow(id))
             : Text(w,height,px,'l',idx==1?"CFAF97":"FFF9ED","s190900",label));
     };
     int lead=actorSlot("fight.hero");
@@ -444,9 +447,12 @@ void Loadout(const game::Mem& m, Instance& s) {
         std::string k(1,"AXYB"[j]);
         int idx=read(lead,8*j,false);
         PubI(h,"kk.skill"+k,idx);
-        for(int ht:{89,134,205,312}) publish(k,idx,436,ht,32);
-        for(int ht:{124,197,388}) publish(k,idx,382,ht,36);
-        publish(k,idx,844,241,52);
+        // The moves of Gotenks and Vegito are not in the list the loadouts are numbered by.
+        game::U own=lead>=12&&!idx?m.P(records+0x100+lead*0x300+8*j):0;
+        std::string fusion=own?m.Name(uint32_t(own)):"";
+        for(int ht:{89,134,205,312}) publish(k,idx,436,ht,32,fusion);
+        for(int ht:{124,197,388}) publish(k,idx,382,ht,36,fusion);
+        publish(k,idx,844,241,52,fusion);
         int form=read(lead,0x150+8*j,true);
         PubI(h,"kk.form"+k,form);
         auto pair=form>=2?m.P(records+0x100+lead*0x300+0x150+8*j):0;
@@ -474,15 +480,12 @@ void Loadout(const game::Mem& m, Instance& s) {
         PubI(h,"kk.formReady"+k,s.formGlow[j]>0);
         PubI(h,"kk.blockForm"+k,blocked);
         PubI(h,"kk.revert"+k,revert);
-        if(id=="C003A_S_SKL013")id="C001A_S_SKL014";
-        if(id=="C003A_S_SKL014")id="C001A_S_SKL015";
-        if(id=="C036A_S_SKL003")id="C028A_S_SKL002";
         for(int height:{97,204,133,276}){
             auto color=blocked?"CEC8C2":"301910";
             PubT(h,"kk.formLabel"+k+std::to_string(height),!pair?"":
                 id=="C001A_S_SKL018"?Text(416,height,34,'l',color,"-","Potara"):
                 revert?Text(416,height,34,'l',color,"-","Revert to base"):
-                Msg(416,height,34,'l',color,"-","MSG_"+id));
+                Msg(416,height,34,'l',color,"-",SkillRow(id)));
         }
     }
     for(int i=0;i<2;++i){

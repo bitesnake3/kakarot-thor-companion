@@ -11,6 +11,7 @@ They only need to be made again for a new game version. The scripts read data ta
 | `tools/atlas.py` | `kk_atlas_gen.inc`: areas and quest ranges |
 | `tools/mapparam.py` | `companion/mapparam.json`: map bounds and landmarks |
 | `tools/skilltree.py` | `companion/skilltree.json`: skill positions, links and costs |
+| `tools/skillnames.py` | `kk_names_gen.inc`: skills named by another skill's text row |
 | `tools/progression.py` | `kk_progress_gen.inc`, `kk_next.inc`: skills, items and quests |
 | `tools/story.py` | `kk_story_gen.inc`: item goals and rewards |
 | `tools/community.py` | `kk_links.inc`, `companion/sockets.json`: emblem links and places (uses `tools/community_links.json`) |
@@ -30,4 +31,4 @@ for t in startup battle touch party palette community map; do node tools/check_$
 for t in alerts substories press motion; do g++ -std=c++20 -Inative/kk tools/check_$t.cpp -o a.out && ./a.out; done
 ```
 
-`check_skills.py`, `check_features.py` and `check_radar.py` write a C++ test to `build/`, which you then compile and run.
+`check_skills.py`, `check_features.py` and `check_radar.py` write a C++ test to `build/`, which you then compile (add `-Inative/kk`) and run.

@@ -83,10 +83,7 @@ void Kits(Instance& s,const game::Mem& m,game::U save,int actor){
     auto label=[&](string id,int w,int height,const char* color){
         string special=id.empty()?"Empty":id=="C001A_S_SKL018"?"Potara":id=="C001A_S_SKL019"?"Transcendent Kamehameha":
           id=="C002A_S_SKL002_LB"?"Ultimate Rapid-Fire Ki Wave":id=="C028A_S_SKL006_LB"?"Limit Breaker Masenko":"";
-        if(id=="C003A_S_SKL013")id="C001A_S_SKL014";
-        if(id=="C003A_S_SKL014")id="C001A_S_SKL015";
-        if(id=="C036A_S_SKL003")id="C028A_S_SKL002";
-        string title="MSG_"+id;
+        string title=SkillRow(id);
         if(id.rfind("P_",0)==0){
             if(s.passiveTitles.count(id))title=s.passiveTitles.at(id);
             else for(auto& n:nodes)if(id==n.skill&&*n.title){title=n.title;break;}

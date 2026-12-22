@@ -103,7 +103,7 @@ void EquipTree(Instance& s,const game::Mem& m,game::U save,int actor,int member)
     PubI(h,"kk.eCount",count);PubI(h,"kk.eSlot",e.slot+1);
     for(int j=0;j<count;++j){
         U value=current[index(j)];
-        string id=Name(m,value),title="MSG_"+id;
+        string id=Name(m,value),title=SkillRow(id);
         for(auto& n:nodes)if(n.actor==actor&&id==n.skill&&*n.title){title=n.title;break;}
         string custom=value?"":"Empty";
         if(id=="C001A_S_SKL019")custom="Transcendent Kamehameha";
