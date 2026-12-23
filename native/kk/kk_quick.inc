@@ -13,7 +13,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     int src=std::exchange(s.swapFrom,0),dst=std::exchange(s.swapTo,0);
     if(src&&team&&pick==0)pick=src;
     else dst=0;
-    U leadBase=team&&lead>=0&&lead<12&&Mem::Heap(save)?save+0x100+lead*0x300:0;
+    U leadBase=team&&lead>=0&&Mem::Heap(save)?save+0x100+lead*0x300:0;
     if(s.formsBase!=leadBase||(leadBase&&s.ticks%90==0)){
         s.formsBase=leadBase;
         s.learnedForm=false;
@@ -36,7 +36,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     auto owner=U(I(h,!member?"fight.hero":member==1?"fight.ally0":"fight.ally1"));
     auto disable=[&](){q={};PubI(h,"kk.quick",0);};
     PubI(h,"kk.passEdit",0);
-    if((!team&&!know&&!kits)||actor<0||actor>=12||!Mem::Heap(save)||!Mem::Heap(owner)){
+    if((!team&&!know&&!kits)||!HasTree(actor)||(kits&&actor>=12)||!Mem::Heap(save)||!Mem::Heap(owner)){
         disable();return;
     }
     auto world=U(I(h,"ue.world"));
@@ -94,7 +94,14 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         if(know)return id.rfind("P_",0)==0&&!passiveTitle(id).empty();
         if(form){for(auto name:transformations)if(id==name)return true;}
         else for(auto name:attacks)if(id==name)return true;
+        // Fighters from the stories sold separately: the moves of their own tree.
+        if(actor>=12)for(auto& n:nodes)if(n.actor==actor&&id==n.skill)return form?n.kind==2:n.kind!=2&&n.kind!=4;
         return false;
+    };
+    // Some of those moves borrow another skill's name, which their tree knows.
+    auto moveRow=[&](const string& id)->string{
+        if(actor>=12)for(auto& n:nodes)if(n.actor==actor&&id==n.skill&&*n.title)return n.title;
+        return SkillRow(id);
     };
     if(know) {
         auto title=passiveTitle(Name(m,current[pos]));
@@ -111,7 +118,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
             if(id=="C001A_S_SKL019")custom="Transcendent Kamehameha";
             if(id=="C002A_S_SKL002_LB")custom="Ultimate Rapid-Fire Ki Wave";
             if(id=="C028A_S_SKL006_LB")custom="Limit Breaker Masenko";
-            list.push_back({pair,src,custom.empty()?Msg(502,60,32,'l',"FFF6D6","-",know?passiveTitle(id):SkillRow(id)):
+            list.push_back({pair,src,custom.empty()?Msg(502,60,32,'l',"FFF6D6","-",know?passiveTitle(id):moveRow(id)):
                 Text(502,60,32,'l',"FFF6D6","-",custom)});
             return true;
         };

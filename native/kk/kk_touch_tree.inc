@@ -190,8 +190,8 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
         }
         if(stats["kk.parents"])hint="Learn the earlier skill first";
     }else if(stats["kk.eShow"])hint=stats["kk.ePick"]?"Learned, not equipped yet":"Equipped and ready to use";
-    else if(string(actual->skill).rfind("P_",0)==0)hint=actor<12?"Manage in Know-How":"Manage in the game menu";
-    else if(FormNode(*actual))hint=actor<12?"Manage forms in Party":"Manage in the game menu";
+    else if(string(actual->skill).rfind("P_",0)==0)hint="Manage in Know-How";
+    else if(FormNode(*actual))hint="Manage forms in Party";
     if(s.purchase.feedback)label=s.purchase.success?"Learned!":"Not learned";
     if(s.room.failed&&!s.purchase.feedback)label="Learn in game menu";
     if(s.purchase.blocked){label="Edit unavailable";hint="Reload without saving";}

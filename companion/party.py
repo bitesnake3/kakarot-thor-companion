@@ -401,7 +401,7 @@ class Screen:
         self.txt(45,834,1150,86,'Tap a slot to change it',32,CREAM,'c',self.cond('pc.valid && kk.passEdit && pc.pad'))
 
         for w in self.ws[start:]:
-            w['need_bind']=view
+            w['need_bind']=self.cond(w['need_bind']+' && '+view) if w.get('need_bind') else view
     def tree(self):
         calc=self.calc
         def touch(i):
