@@ -2,7 +2,7 @@ namespace touch {
 bool draw(kk::Library& lib,const string& key,kk::Image& img){
     int hero=0,status=0,icon=0,sel=0;
     atlas::Paint pen{lib,img};
-    if(sscanf(key.c_str(),"kk:tbg:%d",&hero)==1&&hero>=0&&hero<12){
+    if(sscanf(key.c_str(),"kk:tbg:%d",&hero)==1&&hero>=0&&hero<40){
         if(!lib.Load("kk:x:Skilltree_Bg:=1536,1536",img))return false;
         for(auto l:links)if(l.actor==hero){
             int x=int((400+50*l.x)*img.w/2400.),y=int((400+50*l.y)*img.h/2400.);

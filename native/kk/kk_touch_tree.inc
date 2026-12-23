@@ -25,7 +25,7 @@ void update(Instance& s,const Mem& m,U save,int actor,int member){
     int cmd=exchange(z.command,0);
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
     auto seq=I(h,"@map_tap_seq");
-    bool tree=page&&!strcmp(page,"tree")&&Mem::Heap(save)&&actor>=0&&actor<12;
+    bool tree=page&&!strcmp(page,"tree")&&Mem::Heap(save)&&HasTree(actor);
     if(!tree){
         z.active=false;z.roster=false;z.pick=0;z.seq=seq;z.reset=0;
         z.shownActor=-1;z.wait=0;
@@ -126,7 +126,7 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
         for(auto& n:nodes)if(n.actor==actor){
             string skill=n.skill;
             auto& b=z.badges[nodePick(&n)];
-            b.icon=skill.rfind("P_",0)==0?4:skill.find("_C_")!=string::npos?0:FormNode(n)?2:1;
+            b.icon=n.kind==3?5:n.kind>=0?n.kind:skill.rfind("P_",0)==0?4:skill.find("_C_")!=string::npos?0:FormNode(n)?2:1;
             if(find(owned.begin(),owned.end(),n.id)!=owned.end()){
                 if(!z.first)z.first=nodePick(&n);
                 b.state=find(active.begin(),active.end(),skill)!=active.end()?5:3;
@@ -135,7 +135,7 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
                 if(!s.purchase.blocked&&QuoteSkill(s,m,save,n,q)){
                     b.state=4;z.ready.push_back(nodePick(&n));
                 }else if(m.D(base+0x2c0)>=unsigned(n.need)){
-                    for(int j=0;j<6;++j)if(unsigned(n.cost[j])>m.D(save+0x54+4*j))b.state=2;
+                    for(int j=0;j<6;++j)if(unsigned(n.cost[j])>m.D(OrbsAt(save,Purse(s.story.story))+4*j))b.state=2;
                 }
             }
         }
@@ -165,7 +165,7 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
         }
         for(int j=0;j<4;j++)z.targets[j]=stats["kk.upPick"+to_string(j)];
         PubI(h,"kk.tMore",z.ready.size()>4);
-        PubT(h,"kk.tList",Text(750,90,34,'l',"FFDA57","-",rows?"Ready to learn: "+to_string(z.ready.size()):"Nothing to learn right now. Equipped attacks:"));
+        PubT(h,"kk.tList",Text(750,90,34,'l',"FFDA57","-",rows?"Ready to learn: "+to_string(z.ready.size()):s.alerts.closed>=45?"Skills open again in free roam. Equipped attacks:":"Nothing to learn right now. Equipped attacks:"));
     }
     if(!actual)return;
     int state=stats["kk.state"];bool ready=s.purchase.quote.key!=0;
@@ -173,7 +173,7 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
     string hint="";bool low=false;
     for(int j=0;j<6;++j){
         auto cost=actual->cost[j];if(!cost)continue;
-        int wallet=int(m.D(save+0x54+4*j));string a=to_string(wallet),b=to_string(cost);
+        int wallet=int(m.D(OrbsAt(save,Purse(s.story.story))+4*j));string a=to_string(wallet),b=to_string(cost);
         low|=wallet<cost;
         PubT(h,"kk.tCost"+to_string(j),Text(206,54,26,'l',wallet<cost?"FFAE7B":"BDF883","-",a+" / "+b));
         PubT(h,"kk.tDebit"+to_string(j),Text(410,76,31,'l',"BDF883","-",a+" - "+b+" = "+to_string(wallet-cost)));
@@ -190,8 +190,8 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
         }
         if(stats["kk.parents"])hint="Learn the earlier skill first";
     }else if(stats["kk.eShow"])hint=stats["kk.ePick"]?"Learned, not equipped yet":"Equipped and ready to use";
-    else if(string(actual->skill).rfind("P_",0)==0)hint="Manage in Know-How";
-    else if(FormNode(*actual))hint="Manage forms in Party";
+    else if(string(actual->skill).rfind("P_",0)==0)hint=actor<12?"Manage in Know-How":"Manage in the game menu";
+    else if(FormNode(*actual))hint=actor<12?"Manage forms in Party":"Manage in the game menu";
     if(s.purchase.feedback)label=s.purchase.success?"Learned!":"Not learned";
     if(s.room.failed&&!s.purchase.feedback)label="Learn in game menu";
     if(s.purchase.blocked){label="Edit unavailable";hint="Reload without saving";}

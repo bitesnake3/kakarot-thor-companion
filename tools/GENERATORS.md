@@ -11,6 +11,7 @@ They only need to be made again for a new game version. The scripts read data ta
 | `tools/atlas.py` | `kk_atlas_gen.inc`: areas and quest ranges |
 | `tools/mapparam.py` | `companion/mapparam.json`: map bounds and landmarks |
 | `tools/skilltree.py` | `companion/skilltree.json`: skill positions, links and costs |
+| `tools/dlctrees.py` | `companion/dlctrees.json`: the same for the stories sold separately (run before `progression.py`) |
 | `tools/skillnames.py` | `kk_names_gen.inc`: skills named by another skill's text row |
 | `tools/progression.py` | `kk_progress_gen.inc`, `kk_next.inc`: skills, items and quests |
 | `tools/story.py` | `kk_story_gen.inc`: item goals and rewards |

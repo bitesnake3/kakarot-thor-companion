@@ -19,18 +19,19 @@ unsigned DragonBalls(const game::Mem& m,game::U save) {
 
 // Native art is composed on demand, then cached by the host.
 bool BallImage(kk::Library& lib,const std::string& key,kk::Image& img){
-    int index=0,on=0;
-    if(std::sscanf(key.c_str(),"kk:ball:%d:%d",&index,&on)!=2||index<0||index>=7)return false;
-    constexpr int size=54;
+    int index=0,on=0,size=54;  // an optional last part is the size
+    if(std::sscanf(key.c_str(),"kk:ball:%d:%d:%d",&index,&on,&size)<2||index<0||index>=7||size<54||size>128)return false;
+    const int inner=size*8/9,rim=(size-inner)/2;
+    const auto fit=[](int n){return ":="+std::to_string(n)+","+std::to_string(n);};
     kk::Image stars,shine;
-    if(!lib.Load(std::string("kk:x:DB01_Base0")+(on?"0":"1")+":=54,54",img)||
-       !lib.Load("kk:x:DB01_Star0"+std::to_string(index)+":=48,48",stars)||
-       !lib.Load("kk:x:DB01_Hlight00:=54,54",shine))return false;
+    if(!lib.Load(std::string("kk:x:DB01_Base0")+(on?"0":"1")+fit(size),img)||
+       !lib.Load("kk:x:DB01_Star0"+std::to_string(index)+fit(inner),stars)||
+       !lib.Load("kk:x:DB01_Hlight00"+fit(size),shine))return false;
     for(int y=0;y<size;++y)for(int x=0;x<size;++x){
         int pos=4*(y*size+x);
         auto* pixel=img.rgba.data()+pos;
-        double edge=std::clamp(26.6-std::hypot(x-26.5,y-26.5),0.,1.);
-        auto* star=(x>=3&&x<51&&y>=3&&y<51)?stars.rgba.data()+4*((y-3)*48+x-3):nullptr;
+        double edge=std::clamp(size/2.-.4-std::hypot(x-(size-1)/2.,y-(size-1)/2.),0.,1.);
+        auto* star=(x>=rim&&x<rim+inner&&y>=rim&&y<rim+inner)?stars.rgba.data()+4*((y-rim)*inner+x-rim):nullptr;
         double a=star?star[3]/255.:0.;
         for(int c=0;c<3;++c){
             double value=pixel[c];

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {M, snapshot, visible} = require('../build/engine.cjs');
 const widgets = M.pages.find(p=>p.id==='live').widgets;
 const field = {'kk.at':0,'ue.world':8,'ue.pawn':9,'pc.field':6,'fight.world':8,'fight.hero':9,
-    'kk.worldOpen':1,'fight.hp':80,'fight.enemyVisibility':1,'kk.keyOpen':0,'kk.card':0,'kk.focusing':0,'kk.ready':1};
+    'kk.storyId':0,'kk.worldOpen':1,'fight.hp':80,'fight.enemyVisibility':1,'kk.keyOpen':0,'kk.card':0,'kk.focusing':0,'kk.ready':1};
 function taps(values){
     const view=snapshot(M.flags,{...field,...values});
     return widgets.filter(w=>w.on_tap&&visible(w,view)).map(w=>w.on_tap);
@@ -16,6 +16,13 @@ for(const ready of [0,1]){
     }
 }
 assert(!taps({'kk.worldOpen':0,'kk.worldReady':1}).includes('kk_at_1'));
+// The stories sold separately open the game's own World Map or Fast Travel map.
+for(const story of [3,8]){
+  const at={'kk.storyId':story,'kk.worldOpen':story<7?1:0};
+  assert(taps({...at,'kk.fastTravel':1}).includes('kk_world'));
+  assert(!taps({...at,'kk.fastTravel':1}).includes('kk_at_1'));
+  assert(!taps({...at,'kk.fastTravel':0}).includes('kk_world'));
+}
 assert(taps({'kk.worldOpen':0}).includes('kk_areaInfo'));
 for(const key of ['kk.focusing','kk.card']){
     assert(!taps({'kk.worldReady':1,[key]:1}).includes('kk_world'));

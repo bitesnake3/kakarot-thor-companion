@@ -3,11 +3,13 @@
 // eligible FName between the two arrays. Never allocate or grant gated skills.
 bool QuoteSkill(Instance& s,const Mem& m,U save,const Node& n,TreePurchase::Quote& q,U pendingParent=0){
     q={};
-    if(!m.h->write_memory||!FieldReady(m,save)||n.actor<0||n.actor>=12||m.ObjName(m.P(save+16))!="ATSaveGame")return false;
+    if(!m.h->write_memory||!FieldReady(m,save)||n.actor<0||n.actor>=40||m.ObjName(m.P(save+16))!="ATSaveGame")return false;
     q.world=I(m.h,"ue.world");q.pawn=I(m.h,"ue.pawn");q.save=save;
     U base=q.base=save+0x100+n.actor*0x300;
     q.level=m.D(base+0x2c0);
-    if(!q.level||q.level>999||q.level<unsigned(n.need)||!m.Read(save+0x54,q.wallet))return false;
+    q.purse=Purse(s.story.story);
+    if((n.actor<12)!=(q.purse==0))return false;
+    if(!q.level||q.level>999||q.level<unsigned(n.need)||!m.Read(OrbsAt(save,q.purse),q.wallet))return false;
     auto load=[&](U addr,TreePurchase::List& l,std::vector<U>& v){
         if(!m.Read(addr,l)||!Mem::Heap(l.data)||!l.count||l.count>l.capacity||l.capacity>1024)return false;
         v.resize(l.count);
@@ -32,6 +34,9 @@ bool QuoteSkill(Instance& s,const Mem& m,U save,const Node& n,TreePurchase::Quot
     U a=row->data;
     if(Name(m,m.P(a+0x1c))!=n.skill||m.D(a+0x24)!=unsigned(n.level)||
        m.D(a+0x50)!=unsigned(n.need))return false;
+    // The orbs that are charged must be those of the story this skill belongs to.
+    static constexpr const char* stories[]={"","DLC_Trunks","DLC_Story_04","DLC_Story_05","DLC_Story_06","DLC_Story_07","DLC_Story_08"};
+    if(q.purse&&Name(m,m.P(a+0x84))!=stories[q.purse])return false;
     for(int i=0;i<3;++i){
         U prereq;
         if(!m.Read(a+0x28+8*i,prereq)||(prereq&&prereq!=pendingParent&&!has(q.owned,prereq)))return false;
@@ -89,7 +94,12 @@ struct Changes {
 // A main story gate is behind the player once a later main quest is current.
 bool GatePassed(const Mem& m,U save,U gate){
     if(!gate)return true;
-    const string id=Name(m,gate),now=Name(m,m.P(save+0x51458));
+    const string id=Name(m,gate);
+    if(id.rfind("DLC_",0)==0){  // those stories have their own order: the event itself must be done
+        auto done=Names(m,save+0x50898);
+        return std::find(done.begin(),done.end(),id)!=done.end();
+    }
+    const string now=Name(m,m.P(save+0x51458));
     return id.size()>13&&now.size()>13&&id.find("_EVT_MAIN_")==3&&now.find("_EVT_MAIN_")==3&&id<now;
 }
 struct TreeRows {
@@ -106,9 +116,9 @@ struct TreeRows {
     U find(U key)const{for(auto& r:rows)if(r.key==key)return Mem::Heap(r.data)?r.data:0;return 0;}
 };
 // Would the game's refresh list this row? Same test as its own tree.
-bool Lists(const Mem& m,U save,U row,unsigned level,const std::vector<U>& open,const std::vector<U>& owned,U passed=0){
+bool Lists(const Mem& m,U save,U row,unsigned level,const std::vector<U>& open,const std::vector<U>& owned,U passed=0,U story=0){
     std::array<uint32_t,6> cost{};
-    if(!Mem::Heap(row)||m.D(row+0x50)>level||m.P(row+0x84)||!m.Read(row+0x68,cost)||
+    if(!Mem::Heap(row)||m.D(row+0x50)>level||m.P(row+0x84)!=story||!m.Read(row+0x68,cost)||
        std::all_of(cost.begin(),cost.end(),[](auto c){return !c;})||(m.P(row+0x40)!=passed&&!GatePassed(m,save,m.P(row+0x40))))return false;
     for(int i=0;i<3;++i){
         U pre=m.P(row+0x28+8*i);
@@ -131,13 +141,13 @@ bool CommitSkill(Instance& s,const Mem& m,const Node& n,const TreePurchase::Quot
     if(table.load(s,m)){
         auto owned=q.owned;owned.push_back(q.key);
         const U own=table.find(q.key);
-        const U gate=own?m.P(own+0x40):0;
+        const U gate=own?m.P(own+0x40):0,story=own?m.P(own+0x84):0;
         for(auto& e:successors)if(!std::strcmp(n.id,e.parent)&&q.level>=unsigned(e.level)&&remaining.size()<q.open.capacity){
             for(auto& r:table.rows)if(r.key&&Name(m,r.key)==e.child){
                 bool listed=std::find(remaining.begin(),remaining.end(),r.key)!=remaining.end()||
                     std::find(owned.begin(),owned.end(),r.key)!=owned.end();
                 // This skill's own event has passed, or it would not be open.
-                if(!listed&&Lists(m,q.save,r.data,q.level,remaining,owned,gate))remaining.push_back(r.key);
+                if(!listed&&Lists(m,q.save,r.data,q.level,remaining,owned,gate,story))remaining.push_back(r.key);
                 break;
             }
         }
@@ -148,7 +158,7 @@ bool CommitSkill(Instance& s,const Mem& m,const Node& n,const TreePurchase::Quot
     c.plan(q.open.data,before.data(),remaining.data(),remaining.size()*8);
     auto wallet=q.wallet;
     for(int i=0;i<6;++i)wallet[i]-=n.cost[i];
-    c.plan(q.save+0x54,q.wallet.data(),wallet.data(),sizeof wallet);
+    c.plan(OrbsAt(q.save,q.purse),q.wallet.data(),wallet.data(),sizeof wallet);
     uint32_t left=uint32_t(remaining.size()),total=q.learned.count+1;
     c.plan(q.base+0xf8,&q.open.count,&left,4);
     c.plan(q.base+0x108,&q.learned.count,&total,4);
@@ -221,7 +231,7 @@ void Budget(Instance& s,const Mem& m,U save,const Node& n,const PathPlan& path){
         else full=false;
     }
     for(int j=0;j<6;++j)if(total[j]){
-        int wallet=m.D(save+0x54+4*j),left=wallet-total[j];
+        int wallet=m.D(OrbsAt(save,Purse(s.story.story))+4*j),left=wallet-total[j];
         if(left<0){full=false;shortfall=true;}
         string k=to_string(row++);
         t["kk.coin"+k]="module:kk:x:AT/Content/Art/UI/Icon_Item/Tex/Icon_Item:@"+to_string(136*j)+",952,136,136:=48,48";

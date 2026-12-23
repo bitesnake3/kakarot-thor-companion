@@ -12,7 +12,7 @@ void EquipTree(Instance& s,const game::Mem& m,game::U save,int actor,int member)
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
     auto clear=[&](){e={};PubI(h,"kk.eBuy",0);PubI(h,"kk.eCombo",0);PubI(h,"kk.eOpen",0);PubI(h,"kk.eShow",0);PubI(h,"kk.ePick",0);};
     int raw=s.touch.pick;
-    if(!page||std::strcmp(page,"tree")||raw<0||raw>=10000||actor<0||actor>=12||member<0||member>2||
+    if(!page||std::strcmp(page,"tree")||raw<0||raw>=10000||!HasTree(actor)||member<0||member>2||
        actor!=s.progressInts["kk.treeActor"]||!Mem::Heap(save)||s.purchase.blocked){clear();return;}
     int cell=s.progressInts["kk.cell"];
     if(raw%100&&cell!=raw%100-1){clear();return;}
@@ -27,7 +27,11 @@ void EquipTree(Instance& s,const game::Mem& m,game::U save,int actor,int member)
     if(!cmd&&e.pick==pick&&e.base==addr&&e.owner==owner&&e.world==world&&s.ticks%10!=0)return;
     const Node* chosen=nullptr;
     for(auto& n:nodes)if(n.actor==actor&&nodePick(&n)==pick){chosen=&n;break;}
-    auto allowed=[](const string& id){for(auto a:attacks)if(id==a)return true;return false;};
+    auto allowed=[&](const string& id){
+        for(auto a:attacks)if(id==a)return true;
+        if(actor>=12)for(auto& n:nodes)if(n.actor==actor&&n.kind!=2&&n.kind!=4&&id==n.skill)return true;
+        return false;
+    };
     if(!chosen||FormNode(*chosen)||!allowed(chosen->skill)){clear();return;}
     string move=chosen->skill;
     auto learned=Names(m,base+0x100);
@@ -36,7 +40,9 @@ void EquipTree(Instance& s,const game::Mem& m,game::U save,int actor,int member)
         rank=std::max(rank,n.level);
     if(!rank){clear();return;}
     U key=0;
-    for(auto& pair:s.costs)if(Name(m,pair.first)==move){key=pair.first;break;}
+    // The table has some 1900 rows, so remember where a move was.
+    if(auto it=s.moveKey.find(move);it!=s.moveKey.end()&&s.costs.count(it->second)&&Name(m,it->second)==move)key=it->second;
+    else for(auto& pair:s.costs)if(Name(m,pair.first)==move){key=s.moveKey[move]=pair.first;break;}
     if(!key){clear();return;}
     std::array<U,4> current{},check{};
     auto read=[&](auto& a){return h->read_memory(h->userdata,addr,a.data(),count*8);};
@@ -94,7 +100,7 @@ void EquipTree(Instance& s,const game::Mem& m,game::U save,int actor,int member)
         e.outcome=failed?2:1;e.age=30;
     }
     PubI(h,"kk.eShow",1);PubI(h,"kk.eOpen",e.open);PubI(h,"kk.ePick",used<0);
-    PubT(h,"kk.eLabel",Text(246,57,26,'c',used>=0?"B5F46B":"351706","-",
+    PubT(h,"kk.eLabel",Text(246,57,26,'c',used>=0?"B5F46B":"FFF4D6","-",
         used>=0?"Equipped: slot "+to_string(used+1):failed?"Retry":"Equip Lv. "+to_string(rank)));
     if(cmd==6||cmd==9)s.touch.dirty=true;
     if(!e.open)return;

@@ -23,8 +23,9 @@ function buttons(id,v){
 }
 const generated=require('node:fs').readFileSync('native/kk/kk_progress_gen.inc','utf8').split('static const Node nodes[]={')[1].split('};')[0].trim().split(/\r?\n/).map(r=>JSON.parse(r.slice(0,-1).replaceAll('{','[').replaceAll('}',']')));
 const layout=require('node:fs').readFileSync('native/kk/kk_tree_layout.inc','utf8').split('Point points[]={')[1].split('};')[0].trim().split(/\r?\n/).map(r=>JSON.parse(r.slice(0,-1).replace('{','[').replace('}',']')));
+const more=JSON.parse(require('node:fs').readFileSync('companion/dlctrees.json','utf8'));
 let tested=0;
-for(const [actor,[nodes]] of data.trees.entries()){
+for(const [actor,[nodes]] of [...data.trees.entries(),...Object.entries(more).map(([k,v])=>[Number(k),v])]){
  const sections=new Map();
  for(const row of [...nodes].sort((a,b)=>a[0]-b[0])){
   const [,x,y]=row, key=(x>>0)/5|0, page=key+100*Math.floor(y/5);

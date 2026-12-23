@@ -412,14 +412,17 @@ def install(widgets, asset, action, hit, go, calc):
     own(220,223,toast_box(),need_bind='kk.toastOn',scale_bind='mo')
     img([240,228,760,64],'',src_bind='kk.toast',need_bind='kk.toastOn',scale_bind='mo')
 
-    worldOn=calc('mapTravel','kk.worldOpen == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
-    worldOff=calc('mapNoTravel','kk.worldOpen != 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    worldOn=calc('mapTravel','kk.storyId == 0 && kk.worldOpen == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    gameOn=calc('mapGameWorld','kk.storyId > 0 && kk.storyId < 7 && kk.fastTravel == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    fastOn=calc('mapFastTravel','kk.storyId >= 7 && kk.fastTravel == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    fastOff=calc('mapNoFast','kk.storyId >= 7 && kk.worldOpen != 1 && kk.fastTravel != 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    worldOff=calc('mapNoTravel','kk.storyId < 7 && (kk.worldOpen != 1 || (kk.storyId > 0 && kk.fastTravel != 1)) && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
     follow=calc('followHero','mapTools && kk.focusing')
-    for show,caption,color,act in [(worldOn,'World Map','FFF1D1',mod('kk.at',1)),(worldOff,'World Map','A79D93',None),(follow,'Follow player','FFF1D1',focus)]:
+    for show,caption,color,act in [(worldOn,'World Map','FFF1D1',mod('kk.at',1)),(gameOn,'World Map','FFF1D1',travel),(fastOn,'Fast Travel','FFF1D1',travel),(fastOff,'Fast Travel','A79D93',None),(worldOff,'World Map','A79D93',None),(follow,'Follow player','FFF1D1',focus)]:
         own(margin,802,chrome.pill(366,94) if act else chrome.slab(366,94,'#3D3834','#7A7167',round_=True),need_bind=show)
         img([margin,802,366,94],text(366,94,35,caption,color,'c'),need_bind=show)
         if act:hit([margin,802,366,94],act,caption,show)
-        if caption=='World Map' and act:
+        if show==worldOn:
             import menu
             own(margin+328,796,menu.dot(34,'#2EA8FF'),y_bind='mq',need_bind=calc('awayDot','kk.awayDot && '+show))
     hit([785,28,429,84],mod('kk.hunt'),'Dragon Ball hunt','kk.ready')
@@ -468,6 +471,8 @@ def map_rules(action,calc):
     add('zoom','map.consume',kind='flag',flag='cmd.zoom',value=0,enabled_bind='kk.zoomAck')
     for n,key in enumerate(['Minus','X'],1):
         gate=calc('mapPress'+key,f'kk.worldPulse == {n} && pc.pad')
-        if n==1:add('world','map.'+key,kind='button',button=key,frames=3,enabled_bind=gate)
+        # A trip on the companion's own map presses X itself (route.X, while cmd.open is set).
+        if key=='X':gate=calc('mapFastX',gate+' && @flag:cmd.open == 0')
+        add('world','map.'+key,kind='button',button=key,frames=3,enabled_bind=gate)
     add('world','map.finish',kind='flag',flag='cmd.world',value='$'+calc('mapNext','kk.worldDone || @flag:cmd.world <= 1 ? 0 : @flag:cmd.world - 1'))
     return rules

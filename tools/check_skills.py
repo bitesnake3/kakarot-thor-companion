@@ -23,7 +23,7 @@ using namespace std;
 using U=uint64_t;
 static std::string SkillRow(const std::string& id){return "MSG_"+id;}
 namespace game {using U=uint64_t;}
-''' +section('kk_module.cpp','struct TreePurchase {','struct Recovery {')+section('kk_progress.inc','struct Node {','#include "kk_progress_gen.inc"')+r'''
+'''+(kk/'kk_purse.inc').read_text() +section('kk_module.cpp','struct TreePurchase {','struct Recovery {')+section('kk_progress.inc','struct Node {','#include "kk_progress_gen.inc"')+r'''
 struct Dependency {const char* parent;const char* child;int level;};
 const Dependency successors[]={{"first","second",1},{"A_C002A_C_SKL001_LV02","A_C002A_C_SKL003_LV02",5}};
 Node nodes[2];
@@ -45,7 +45,7 @@ struct Mem {
  string ObjName(U a)const{return a==10?"ATSaveGame":a==71?"ATPlayerController":a==72?"SkillActivateSafetyInfoManager":"DT_SkillTree";}
 } m;
 string skill;
-string Name(const Mem&,U k){return k==10?"A_C002A_C_SKL001_LV02":k==11?"A_C002A_C_SKL003_LV02":k==12?"C002A_C_SKL001":k==13?"C002A_C_SKL003":k==2?"first":k==3?"second":k==4?skill:"root";}
+string Name(const Mem&,U k){return k==10?"A_C002A_C_SKL001_LV02":k==11?"A_C002A_C_SKL003_LV02":k==12?"C002A_C_SKL001":k==13?"C002A_C_SKL003":k==2?"first":k==3?"second":k==4?skill:k==20?"DLC_Story_08":k==21?"DLC_Story_07":"root";}
 U I(Host*,const char* key){if(string(key)=="pc.top")return topMenu;if(string(key)=="@flag:cmd.open")return openFlag;if(string(key)=="ue.world")return worldAt;return string(key)=="fight.hero"?99:string(key)=="@flag:treePick"?1:string(key).find("ue.")==0;}
 bool FieldReady(const Mem&,U){return true;}
 vector<string> Names(const Mem& m,U addr){
@@ -57,6 +57,7 @@ namespace progress {}
 namespace game {using Mem=::Mem;}
 const char* attacks[]={"C001A_S_SKL001"};
 bool FormNode(const Node&){return false;}
+bool HasTree(int actor){return actor>=0&&actor<12;}
 struct Instance{
  int ticks=0;
  struct {int pick=1;bool dirty=false;}touch;
@@ -67,9 +68,35 @@ struct Instance{
  map<string,int> progressInts;
  struct {bool dirty=false;} community;
  TreePurchase purchase;
+ struct {int story=0;} story;
+ map<string,U> moveKey;
 } s;
 ''' +(kk/'kk_plan.inc').read_text(encoding='utf-8').replace('#include "kk_room.inc"',(kk/'kk_room.inc').read_text())+'\n'+(kk/'kk_equip.inc').read_text()+r'''
+// A fighter from a story sold separately pays with that story's own orbs, and only inside it.
+void Separate(){
+ const U save=40000,base=save+0x100+34*0x300,row=6000;skill="C001H_G_SKL001";
+ Node n={34,0,0,"first","C001H_G_SKL001",2,10,{1,2,3,4,0,0},0,"title"};
+ fill(bytes.begin(),bytes.end(),0);
+ put(save+16,U(10));put(base+0x2c0,20u);
+ put(base+0xf0,TreePurchase::List{8000,1,4});put(base+0x100,TreePurchase::List{9000,1,4});
+ put(8000,U(2));put(9000,U(1));put(5048,U(5504));put(5056,1u);put(5504,U(2));put(5512,row);
+ put(row+0x1c,U(4));put(row+0x24,2u);put(row+0x50,10u);put(row+0x28,U(1));put(row+0x84,U(20));
+ int offsets[]={0x6c,0x68,0x70,0x74,0x78,0x7c};
+ for(int i=0;i<6;++i){put(row+offsets[i],n.cost[i]);put(save+0x54+i*4,500u);put(save+0xe4+i*4,100u);}
+ TreePurchase::Quote q;
+ for(int story:{0,1,2,3,7}){s.story.story=story;assert(!QuoteSkill(s,m,save,n,q));}
+ s.story.story=8;assert(QuoteSkill(s,m,save,n,q)&&q.purse==6);
+ put(row+0x84,U(21));assert(!QuoteSkill(s,m,save,n,q));put(row+0x84,U(20));
+ failAt=0;assert(QuoteSkill(s,m,save,n,q)&&CommitSkill(s,m,n,q));
+ for(int i=0;i<6;++i)assert(m.D(save+0x54+i*4)==500&&m.D(save+0xe4+i*4)==unsigned(100-n.cost[i]));
+ Node hero=n;hero.actor=0;assert(!QuoteSkill(s,m,save,hero,q));
+ s.story.story=0;
+ for(int a=0;a<7;++a)for(int b=0;b<a;++b)assert(BagAt(0,a)-BagAt(0,b)>=0x6c00u*unsigned(a-b));
+ assert(OrbsAt(0,6)+0x18<=0x100&&ZeniAt(0,6)+4==OrbsAt(0,0));
+ puts("Separate wallets of the stories verified.");
+}
 int main(){
+ Separate();
  const U save=40000,base=save+256,row=6000;
  for(auto name:{"P_P01_SKL001","P_Z01_SKL001","C001A_S_SKL001"}){
   skill=name;

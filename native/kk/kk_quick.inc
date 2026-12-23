@@ -1,7 +1,7 @@
 // Free-roam editing of v1.70 SkillSaveInfo. Never allocate, change unlocks,
 // touch progression, or transfer skills between actors or between palettes.
 bool FormNode(const progress::Node& n){
-    return std::strstr(n.id,"_F_T") || std::strcmp(n.skill,"C001A_S_SKL018")==0;
+    return n.kind==2 || std::strstr(n.id,"_F_T") || std::strcmp(n.skill,"C001A_S_SKL018")==0;
 }
 void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,int ally1){
     using namespace progress;
@@ -13,7 +13,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     int src=std::exchange(s.swapFrom,0),dst=std::exchange(s.swapTo,0);
     if(src&&team&&pick==0)pick=src;
     else dst=0;
-    U leadBase=team&&lead>=0&&Mem::Heap(save)?save+0x100+lead*0x300:0;
+    U leadBase=team&&lead>=0&&lead<12&&Mem::Heap(save)?save+0x100+lead*0x300:0;
     if(s.formsBase!=leadBase||(leadBase&&s.ticks%90==0)){
         s.formsBase=leadBase;
         s.learnedForm=false;

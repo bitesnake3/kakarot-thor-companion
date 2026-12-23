@@ -157,12 +157,8 @@ def reader(at,controller,names):
     for key in 'AXYB':
         d[key+'Move']='kk.skill'+key
         d[key+'Set']='fight.'+key+'Move != 1'
-        # Map the equipped move to the same atlas cell in both loadouts.
-        move='fight.'+key+'Move'
-        default=[0,1,2,1]['XYAB'.index(key)]
-        icons={'C011A_S_SKL004':0,'C011A_S_SKL003':2,'C011A_S_SKL009':1,'C001A_S_SKL001':1,
-               'C001A_C_SKL001':0,'C001A_C_SKL003':0,'C001A_S_SKL006_G':2}
-        d[key+'Icon']=''.join(f'{move} == {MOVES.index(skill)+2} ? {cell} : ' for skill,cell in icons.items())+str(default)
+        # Fist, ki blast or aura, from the game's skill table (0, 1, 2).
+        d[key+'Icon']='kk.icon'+key
         d['form'+key]=f'kk.form{key} >= 2'
         d['formName'+key]=f'max(0, kk.form{key} - 1)'
     d['hasForms']=' || '.join('fight.form'+k for k in 'XYAB')
@@ -226,7 +222,7 @@ def install(w,asset,action,hit,calc):
     leads={}
     fires=[]
     for bank,k in enumerate(CHORDS,1):
-        ready=f'fight.active && floor(@flag:cmd.battle / 100) == {bank}'+available(k)
+        ready=f'fight.active && kk.intro != 1 && floor(@flag:cmd.battle / 100) == {bank}'+available(k)
         f='cmd.'+k
         if k[0]=='T':
             # Forms count in thousands (2164 = first slot, 164 ticks left) to fit three tries.
@@ -236,17 +232,24 @@ def install(w,asset,action,hit,calc):
             # After a hit the game wants ZL + ZR released first. Pressing again while holding: 1 of 12.
             # Reverting (start 340) is always taken and gets a single press.
             c='@flag:cmd.battle % 1000'
-            ready=f'fight.active && floor(@flag:cmd.battle / 1000) == {bank-7}'+available(k)
+            ready=f'fight.active && kk.intro != 1 && floor(@flag:cmd.battle / 1000) == {bank-7}'+available(k)
             same='kk.revert'+k[1]+' != 1'
             leads.setdefault('T',[]).append(calc(f+'.lead',f'{ready} && ({c} >= 116 || ({c} >= 54 && {c} <= 102) || ({c} >= 2 && {c} <= 40))'))
             fires.append((k,k[1],6,calc(f+'.fire',f'{ready} && ({c} == 302 || ({same} && ({c} == 126 || {c} == 64 || {c} == 2)))')))
             steps.append(calc(f+'.next',f'({ready} && {c} > 1 && {c} != 292 && ({c} > 126 || {same})) ? @flag:cmd.battle - 1 : 0'))
             continue
+        # Attacks and assists: up to three presses 0.7 s apart (98 ticks), because the game drops one while
+        # the fighter is being hit. The next one only follows if the attack has not cost any Ki (kk.took)
+        # or the assist has no recast time yet (available). Items get a single press.
+        c='@flag:cmd.battle % 100'
+        again=k[0] in 'LR'
+        if k[0]=='L':ready+=' && kk.took != 1'
         for phase,btn,hold in [('lead',k[0],17),('fire',k[1],6)]:
             # The emulator can run many input polls between data updates.
             # Renew the modifier through the face-button press on every host.
             op='>=' if phase=='lead' else '=='
-            bind=calc(f+'.'+phase,f'{ready} && @flag:cmd.battle % 100 {op} 2')
+            when=f'{c} {op} 2' if not again else f'({c} >= 90 || ({c} >= 46 && {c} <= 54) || ({c} >= 2 && {c} <= 10))' if phase=='lead' else f'({c} == 90 || {c} == 46 || {c} == 2)'
+            bind=calc(f+'.'+phase,f'{ready} && {when}')
             # Peanuts Native lists no package with more than 64 enforce rules, so each press is
             # gated on its own (enabled_bind) instead of arming a shared cmd.lead / cmd.fire flag.
             if phase=='lead':
@@ -261,16 +264,16 @@ def install(w,asset,action,hit,calc):
             rule(bank,'lead'+btn,kind='button',button=btn,frames=8 if bank=='T' else 17,enabled_bind=bind)
     for k,btn,hold,bind in fires:
         rule(k,k+'pressfire',kind='button',button=btn,frames=hold,enabled_bind=bind)
-    rule('battle','step',kind='flag',flag='cmd.battle',value='$'+calc('cmd.next',' + '.join(steps)))
-    # While a form is being retried any other button works and takes over.
-    calc('canTap','fight.active && (@flag:cmd.battle == 0 || (@flag:cmd.battle >= 2000 && @flag:cmd.battle % 1000 < 116))')
+    rule('battle','step',kind='flag',flag='cmd.battle',value='$'+calc('cmd.next','fight.active && kk.intro == 1 ? @flag:cmd.battle : '+' + '.join(steps)))
+    # During the intro and while a press is being retried any other button works and takes over.
+    calc('canTap','fight.active && (@flag:cmd.battle == 0 || kk.intro == 1 || (@flag:cmd.battle < 900 && @flag:cmd.battle % 100 < 90) || (@flag:cmd.battle >= 2000 && @flag:cmd.battle % 1000 < 116))')
     def tap(k):
         # The game takes a new form only after ZL + ZR have been held a while. PC fights, single presses that
         # worked while surrounded: 8 ticks 0/7, 24 0/17, 30 0/22, 34 27/44, 38 40/62, 58 5/14.
         if k[0]=='T':
             base=1000*(CHORDS.index(k)-6)
             return action('tap.'+k,kind='flag',flag='cmd.battle',value='$'+calc('cmd.'+k+'.start',f'kk.revert{k[1]} == 1 ? {base+340} : {base+164}'))
-        return action('tap.'+k,kind='flag',flag='cmd.battle',value=100*(CHORDS.index(k)+1)+10)
+        return action('tap.'+k,kind='flag',flag='cmd.battle',value=100*(CHORDS.index(k)+1)+(98 if k[0] in 'LR' else 10))
     def gate(key,val=1):
         return dict(hide_bind=key,keep_min=val,keep_max=val) if key else {}
     def image(r,src,**opt):
@@ -443,8 +446,8 @@ def install(w,asset,action,hit,calc):
         image(r,asset(chrome.slab(286,116,'#2F6B28','#A5F564')),**gate(heal))
         image(r,asset(chrome.slab(286,116,'#4C9A3C','#F4FFC9')),**gate(calc('healPulse'+k,heal+' && kk.healPulse')))
         label(x,952,286,116,'Empty',29,'BBAEA0','c',**gate(slot,0))
-        image([x+13,972,76,76],'',bind=slot,src_names=['']+[item_art(cell,76) for _,cell in RECOVERY])
-        image([x+87,961,184,51],'',bind=slot,src_names=['']+[msg(184,51,27,'Item_'+str(id_)+'_Name') for id_,_ in RECOVERY])
+        image([x+13,972,76,76],'',src_bind='kk.ia'+str(i))
+        image([x+87,961,184,51],'',src_bind='kk.in'+str(i))
         image([x+92,1008,100,46],'',src_bind='kk.n.b'+str(i),**gate(calc('itemHas'+k,slot+' > 0')))
         label(x+184,1009,76,46,'-1',29,'FFEB95','c',**gate(used))
         label(x+166,1009,104,46,'Heal',29,'F4FFC9','c',**gate(heal))

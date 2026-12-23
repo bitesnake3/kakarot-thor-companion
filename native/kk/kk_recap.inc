@@ -9,10 +9,11 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
     bool fighting=page=="fight"||I(h,"fight.count")>0;
     int nav=0;
     auto world=U(I(h,"ue.world"));
+    const int purse=Purse(s.story.story);
     auto inventory=[&](std::vector<unsigned>& bag){
         constexpr int offsets[]={0,0xc00,0x1800,0x3000,0x4800};
         unsigned data[5][768]{};
-        for(int i=0;i<5;++i)if(!m.Read(save+0x1bce0+offsets[i],data[i]))return false;
+        for(int i=0;i<5;++i)if(!m.Read(BagAt(save,purse)+offsets[i],data[i]))return false;
         for(auto& item:bagItems){
             unsigned n=data[item.group][item.slot*3];if(n>999)return false;
             bag.push_back(n);
@@ -28,7 +29,7 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
         if(fighting){
             if(!r.active){
                 r.active=true;r.pending=false;r.show=false;r.dismiss=false;
-                r.valid=m.Read(addr,r.exp)&&m.Read(save+0x38,r.cash);
+                r.valid=m.Read(addr,r.exp)&&m.Read(ZeniAt(save,purse),r.cash);
                 r.bag.clear();if(!inventory(r.bag))r.bag.clear();
                 r.engaged=false;
             }
@@ -40,7 +41,7 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
             else if(ms>2500){r.pending=false;nav=r.tab;}
             else if(ms>=350&&FieldReady(m,save)){
                 U exp=0;unsigned cash=0;
-                if(r.valid&&r.engaged&&m.Read(addr,exp)&&m.Read(save+0x38,cash)&&exp>=r.exp&&cash>=r.cash&&
+                if(r.valid&&r.engaged&&m.Read(addr,exp)&&m.Read(ZeniAt(save,purse),cash)&&exp>=r.exp&&cash>=r.cash&&
                    exp<=9999999999ull&&cash<=999999999&&(exp>r.exp||cash>r.cash)){
                     std::vector<unsigned> bag;int items=0;
                     if(!r.bag.empty()&&inventory(bag)&&bag.size()==r.bag.size())

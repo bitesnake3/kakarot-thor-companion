@@ -89,7 +89,7 @@ for idx,area in m['map']['areas'].items():
         high=m['map']['areas'][str(int(idx)+1000)]
         assert high==dict(area,image=area['image']+':h2')
 for key,area in m['map']['areas'].items():
-    if 3000<=int(key)<3012:
+    if 3000<=int(key)<3040:
         assert area['image']=='module:kk:tbg:'+str(int(key)-3000)
         assert area['dynamic_markers'][0]['group']=='skills'
         continue

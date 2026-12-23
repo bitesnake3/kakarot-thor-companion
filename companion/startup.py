@@ -52,25 +52,16 @@ def ribbon():
     return im
 
 
-def light():
-    from PIL import Image
-    im=Image.new('RGBA',(176,176));d=ImageDraw.Draw(im)
-    for r,c in [(88,'#7a2608'),(80,'#f0801c'),(64,'#ffa52c'),(40,'#ffd262')]:
-        d.ellipse((88-r-(80-min(r,80))*.35,88-r-(80-min(r,80))*.35,87+r-(80-min(r,80))*.35,87+r-(80-min(r,80))*.35),c)
-    return im.resize((44,44),Image.LANCZOS)
-
-
 def install(pages, asset, calc):
     # A save can be populated at the title screen. Require the live character
     # and its HUD in this world, or an independently validated map or battle.
     # In the opening cinematic the HUD already holds a level-one Goku in
-    # Area28. The tutorial fight can start directly from this state.
-    calc('game.intro', 'ue.tens == 50 && ue.ones == 56 && pc.s0.level == 1 && kk.board < 0')
+    # Area28. The tutorial fight can start directly from this state. He gains levels when it ends.
+    calc('game.intro', 'ue.tens == 50 && ue.ones == 56 && pc.s0.level >= 1 && pc.s0.level <= 5 && kk.board < 0')
     calc('game.loaded', 'kk.scene != 1 && ((kk.returning && ue.world > 0 && pc.top > 0) || ue.world > 0 && ue.pawn > 0 && (fight.active || '
-         '(pc.field > 0 && (kk.ready || (game.intro == 0 && fight.world == ue.world && fight.hp > 0 && fight.hero == ue.pawn)))))')
+         '(kk.loading != 1 && pc.field > 0 && (kk.ready || (game.intro == 0 && fight.world == ue.world && fight.hp > 0 && fight.hero == ue.pawn)))))')
     background = asset(backdrop())
     strip = asset(ribbon())
-    lamp = asset(light())
     for page in pages:
         ws = page['widgets']
         for w in ws:
@@ -84,4 +75,5 @@ def install(pages, asset, calc):
         layer((0,744,1240,122), strip, **waiting)
         layer((160,755,920,100), text(920,100,46,'Waiting for game data to load...', 'FFF3CE','c','s180A04'), **waiting)
         for i in range(3):
-            layer((532+66*i,892,44,44), lamp, y_bind='ml'+str(i), **waiting)
+            # Three Dragon Balls from the game's own files, picked by the module for every wait.
+            layer((452+120*i,914,96,96), f'module:kk:ball:{2*i+1}:1:96', src_bind='kk.waitBall'+str(i), y_bind='ml'+str(i), **waiting)

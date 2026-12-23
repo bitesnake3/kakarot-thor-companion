@@ -67,12 +67,16 @@ void SkillAlert(Instance& s,const game::Mem& m,game::U save,int actor){
     auto& al=s.alerts;const auto* h=m.h;
     if(save!=al.save||actor!=al.actor){al.save=save;al.actor=actor;al.skills=0;al.age=100;}
     if(s.purchase.feedback==149)al.age=1000;
-    if(actor<0||actor>=12||s.purchase.blocked)al.skills=0;
-    else if(++al.age>=120&&FieldReady(m,save)){  // keeps the last count in menus and fights
+    // A story break or a cutscene locks the tree. A number then promises something that cannot be done.
+    const bool can=FieldReady(m,save);
+    if(can){if(al.closed>=45)al.age=1000;al.closed=0;}
+    else if(I(h,"pc.top")<=0&&al.closed<45)++al.closed;
+    if(!HasTree(actor)||s.purchase.blocked)al.skills=0;
+    else if(++al.age>=120&&can){  // keeps the last count in menus and fights
         al.age=0;al.skills=0;
         U base=save+0x100+U(actor)*0x300;
         const unsigned level=m.D(base+0x2c0);unsigned wallet[6]{};
-        if(level&&level<=999&&m.Read(save+0x54,wallet)){
+        if(level&&level<=999&&m.Read(OrbsAt(save,Purse(s.story.story)),wallet)){
             auto open=Names(m,base+0xf0),owned=Names(m,base+0x100);
             for(auto& n:nodes)if(n.actor==actor&&level>=unsigned(n.need)){
                 bool rich=true;
@@ -83,8 +87,9 @@ void SkillAlert(Instance& s,const game::Mem& m,game::U save,int actor){
             }
         }
     }
-    PubI(h,"kk.skills",al.skills);
-    PubT(h,"kk.skillN",al.skills?Text(50,48,al.skills>9?24:28,'c',"FFFFFF","-",std::to_string(std::min(al.skills,99))):"");
+    const int show=al.closed<45?al.skills:0;
+    PubI(h,"kk.skills",show);
+    PubT(h,"kk.skillN",show?Text(50,48,show>9?24:28,'c',"FFFFFF","-",std::to_string(std::min(show,99))):"");
 }
 
 // The party screen keeps a map of fighter id to picture (Ev_Ghn14_00_00) for everyone
@@ -161,19 +166,39 @@ void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int
         static constexpr std::pair<const char*,int> stats[]={{"hpUp",0x2e0},{"kiUp",0x2e4},{"atk",0x2e8},{"def",0x2ec},{"range",0x2f0},{"guard",0x2f4}};
         for(auto& [k,off]:stats)put(k,210,80,33,'r',"FFF2CD","+"+Grouped(m.D(rec(chosen)+U(off))));
     }
-    for(int i=0;i<6;++i)put("orb"+std::to_string(i),210,80,42,'l',"FFFFFF",Grouped(m.D(save+0x54+U(i)*4)));
+    for(int i=0;i<6;++i)put("orb"+std::to_string(i),210,80,42,'l',"FFFFFF",Grouped(m.D(OrbsAt(save,Purse(s.story.story))+U(i)*4)));
     // Enemy HP changes many times a second: one cell per digit, so only a dozen
     // images are ever drawn and cached.
     {
         double v=s.foeHealth==0?0:F(h,"fight.enemy"),top=F(h,"fight.enemyMax");std::string t;
-        if(std::isfinite(v)&&std::isfinite(top)&&v>=0&&v<=top&&top>0&&top<1e8)
-            t="HP "+std::to_string(int(std::ceil(v)))+" / "+std::to_string(int(std::ceil(top)));
+        if(std::isfinite(v)&&std::isfinite(top)&&v>=0&&v<=top&&top>0){
+            // Nine digits twice do not fit (Beerus has 352 million): millions with one decimal.
+            auto shown=[&](double n){
+                if(top<1e8)return std::to_string(int(std::ceil(n)));
+                char b[24];std::snprintf(b,sizeof b,"%.1fM",std::ceil(n/1e5)/10);return std::string(b);
+            };
+            if(top<1e10)t="HP "+shown(v)+" / "+shown(top);
+        }
         for(int i=0;i<22;++i){
             char c=i<int(t.size())?t[t.size()-1-size_t(i)]:' ';
             PubT(h,"kk.eh"+std::to_string(i),c==' '?"":Text(30,54,30,'c',"FFF5D9","-",std::string(1,c)));
         }
     }
     for(int i=0;i<6;++i)put("mi"+std::to_string(i),96,60,32,'r',"FFF2CD",Grouped(uint64_t(std::max<long long>(0,I(h,("menu.item"+std::to_string(i)).c_str())))));
+    {
+        // Taps wait while the camera flies to the enemies (kk.intro), and are tried again until the attack
+        // has cost Ki (kk.took).
+        // "BATTLE!" and a transformation of the game's own follow the flight, up to 2.3 seconds in which
+        // no button counts. The first press comes 1.5 seconds in, two more 0.7 seconds apart.
+        if(s.story.encounter){if(s.introTicks<300)++s.introTicks;s.introTail=s.introTicks<300?90:0;}
+        else{s.introTicks=0;if(s.introTail)--s.introTail;}
+        const bool intro=s.introTail>0;
+        PubI(h,"kk.intro",intro);
+        const int cmd=int(I(h,"@flag:cmd.battle"));const double ki=F(h,"fight.ki",0);
+        if(!cmd||cmd>s.lastCmd||cmd/100!=s.lastCmd/100||intro)s.tapKi=ki;
+        s.tapKi=std::max(s.tapKi,ki);s.lastCmd=cmd;
+        PubI(h,"kk.took",cmd>=100&&cmd<500&&s.tapKi-ki>=3);
+    }
     // The enemy in the target gauge, named and pictured by the game's own HUD.
     U target=U(I(h,"fight.target"));
     if(target!=s.foe){s.foe=target;s.foeFace.clear();s.foeName.clear();}
@@ -187,9 +212,20 @@ void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int
             t[0]='D';
             if(t!=s.foeFace){std::unique_lock<std::mutex> lock(s.mu,std::try_to_lock);if(lock&&s.lib.Has(t))s.foeFace=t;}
         }
-        int size=int(I(h,"fight.length"));std::string name;
-        for(int i=0;i+1<size&&i<25;++i){auto c=I(h,("fight.char"+std::to_string(i)).c_str());if(c>=32&&c<127)name+=char(c);}
-        if(size>1&&size<=26&&!name.empty())s.foeName=name;
+        // The whole name, any length the gauge holds ("Frieza Force Elite Commando") and any script.
+        const U label=step(step(step(step(hud,0x3d0),0x440),0x520),0x128);
+        const int size=int(I(h,"fight.length"));std::array<uint16_t,64> raw{};
+        if(size>1&&size<=64&&game::Mem::Heap(label)&&m.Read(m.P(label+0x28),raw)){
+            std::string name;
+            for(int i=0;i+1<size;++i){
+                const unsigned c=raw[size_t(i)];
+                if(c<32||(c>=0xD800&&c<0xE000)){name.clear();break;}
+                if(c<0x80)name+=char(c);
+                else if(c<0x800){name+=char(0xC0|c>>6);name+=char(0x80|(c&63));}
+                else{name+=char(0xE0|c>>12);name+=char(0x80|(c>>6&63));name+=char(0x80|(c&63));}
+            }
+            if(!name.empty())s.foeName=name;
+        }
     }
     PubT(h,"kk.foeFace",s.foeFace.empty()?"module:kk:x:Micon29:=174,174":"module:kk:x:"+s.foeFace+":=174,174");
     PubT(h,"kk.foeName",Text(550,81,48,'l',"FFF9ED","s190900",s.foeName.empty()?"Enemy":s.foeName));
@@ -269,22 +305,25 @@ void BattleItems(Instance& s,const game::Mem& m,game::U records){
     bool here=page&&!std::strcmp(page,"items")&&I(h,"@flag:bagTab")==5;
     auto& edit=s.bagEdit;
     int command=std::exchange(edit.command,0);
-    auto bag=records+0x1bce0,base=bag+0x33ec0;
+    const int purse=Purse(s.story.story);
+    auto bag=BagAt(records,purse),base=ShortcutsAt(records,purse);
     int wanted=0;
     for(int i=0;i<10;++i)if("Item_"+std::to_string(s.bagPick)==ids[i])wanted=i+1;
     unsigned amount=here&&wanted&&game::Mem::Heap(records)?m.D(bag+12*wanted):0;
     bool allow=here&&!edit.blocked&&amount&&amount<=999&&progress::FieldReady(m,records)&&
         m.ObjName(m.P(records+16))=="ATSaveGame"&&!I(h,"@flag:cmd.open");
-    int slots[4]{};unsigned have[4]{};
+    int slots[4]{},icon[4]{};unsigned have[4]{};
     for(int i=0;i<4;++i){
         unsigned qty=0;
         if(game::Mem::Heap(records)){
             auto name=PaletteString<16>(m,base+24*i);
-            for(int j=0;j<21;++j)if(name==ids[j]){
-                slots[i]=j+1;
-                auto stock=m.D(bag+12*(j+1));
+            // The same item can have a second place in the bag of another story: the one that has some counts.
+            for(auto& item:progress::bagItems)if(!item.group&&name=="Item_"+std::to_string(item.id)){
+                auto stock=m.D(bag+12*unsigned(item.slot));
+                if(slots[i]&&(!stock||stock>999))continue;
+                slots[i]=item.slot;icon[i]=item.icon;
                 if(stock<=999)qty=std::min(stock,m.D(base+24*i+16));
-                break;
+                if(qty)break;
             }
         }
         if(slots[i]==wanted&&wanted)allow=false;
@@ -301,6 +340,14 @@ void BattleItems(Instance& s,const game::Mem& m,game::U records){
         PubI(h,"kk.used"+std::to_string(i),s.flash[i]>0);
         PubI(h,"kk.item"+std::to_string(i),slots[i]);
         PubI(h,"kk.qty"+std::to_string(i),qty);have[i]=qty;
+        {
+            const auto k=std::to_string(i);const bool some=slots[i]!=0;
+            const std::string row=some?PaletteString<16>(m,base+24*i)+"_Name":"";
+            PubT(h,"kk.ia"+k,some?progress::BagArt(icon[i],76):"");
+            PubT(h,"kk.in"+k,some?Msg(184,51,27,'l',"FFFFFF","-",row):"");
+            PubT(h,"kk.ib"+k,some?progress::BagArt(icon[i],122):"");
+            PubT(h,"kk.im"+k,some?Msg(359,69,35,'l',"FFFFFF","-",row):"");
+        }
         PubT(h,"kk.n.q"+std::to_string(i),Text(180,60,35,'r',"FFF2CD","-","x"+std::to_string(qty)));
         PubT(h,"kk.n.b"+std::to_string(i),Text(100,46,28,'l',"FFDA57","-","x"+std::to_string(qty)));
     }
@@ -377,35 +424,37 @@ void Loadout(const game::Mem& m, Instance& s) {
     PubI(h,"kk.targetPulse",s.targetPulse>0);
     PubI(h,"kk.damage",int64_t(s.hpTrail));
     auto actorSlot=[&](const char* key){return FighterSlot(s,m,records,!std::strcmp(key,"fight.hero")?0:!std::strcmp(key,"fight.ally0")?1:2);};
-    auto read=[&](int index,unsigned offset,bool form) {
-        if(index<0) return 0;
-        game::U pair=0;
-        if(!m.Read(records+0x100+index*0x300+offset,pair)) return 0;
+    auto number=[&](game::U pair,bool form) {
         if(!pair) return 1;
-        std::string id=m.Name(uint32_t(pair));
-        if(pair>>32) id+="_"+std::to_string((pair>>32)-1);
+        const std::string id=SkillId(s,m,pair);
         int i=2;
         if(form){for(auto key:transformations){if(id==key)return i; ++i;}return i;}  // i: a form without a number here
         for(auto key:attacks){if(id==key)return i; ++i;}
         return 0;
     };
+    auto read=[&](int index,unsigned offset,bool form) {
+        game::U pair=0;
+        return index<0||!m.Read(records+0x100+index*0x300+offset,pair)?0:number(pair,form);
+    };
     // What a slot holds: a word of ours, or the game's text row with the name.
     struct Label{std::string word,row;bool empty=false;};
-    auto describe=[&](int index,unsigned offset,bool form)->Label{
-        game::U pair=0;
-        if(index<0||!m.Read(records+0x100+index*0x300+offset,pair))return {form?"Transformation":"Unknown skill",""};
+    auto name=[&](game::U pair,bool form)->Label{
         if(!pair)return {"Empty","",true};
-        std::string id=m.Name(uint32_t(pair));
-        if(pair>>32) id+="_"+std::to_string((pair>>32)-1);
+        const std::string id=SkillId(s,m,pair);
         if(id=="C001A_S_SKL019")return {"Transcendent Kamehameha",""};
         if(id=="C002A_S_SKL002_LB")return {"Ultimate Rapid-Fire Ki Wave",""};
         if(id=="C028A_S_SKL006_LB")return {"Limit Breaker Masenko",""};
         if(id=="C001A_S_SKL018")return {"Potara",""};
-        const int number=read(index,offset,form);
-        if(form?number<int(std::size(transformations))+2:number>1)return {"",SkillRow(id)};
+        const int row_=number(pair,form);
+        if(form?row_<int(std::size(transformations))+2:row_>1)return {"",SkillRow(id)};
         auto row=LiveSkillRow(s,m,pair);
         if(row.size()>1)return {"",row};
         return {form?"Transformation":"Unknown skill",""};
+    };
+    auto describe=[&](int index,unsigned offset,bool form)->Label{
+        game::U pair=0;
+        if(index<0||!m.Read(records+0x100+index*0x300+offset,pair))return {form?"Transformation":"Unknown skill",""};
+        return name(pair,form);
     };
     auto draw=[&](const Label& l,int w,int height,int px,const char* fill,const char* fx){
         return l.row.empty()?Text(w,height,px,'l',l.empty&&!std::strcmp(fill,"FFF9ED")?"CFAF97":fill,fx,l.word):Msg(w,height,px,'l',fill,fx,l.row);
@@ -427,7 +476,16 @@ void Loadout(const game::Mem& m, Instance& s) {
         && m.P(command.ptr+0x10)==s.game.k_command;
     const double ki=F(h,"fight.ki"),hp=F(h,"fight.hp");
     Recap(s,m,records,lead);
-    progress::Costs(s,m,lead<0?0:records+0x100+lead*0x300);
+    // The four attacks in play, A X Y B. In a fight the game's own list counts: ground battles and some
+    // challenges swap it, and the save keeps the usual one. Its rows are X Y A B: flags, then the FName.
+    game::U held[4]{};
+    if(lead>=0)m.Read(records+0x100+lead*0x300,held);
+    if(hud&&(I(h,"fight.count")>0||I(h,"fight.enemyVisibility")==3)){
+        game::U shown[4]{};bool any=false;
+        for(int i=0;i<4;++i){shown[i]=m.P(command.ptr+0xa44+i*0x28);any|=shown[i]!=0&&!SkillId(s,m,shown[i]).empty();}
+        if(any){held[1]=shown[0];held[2]=shown[1];held[0]=shown[2];held[3]=shown[3];}
+    }
+    progress::Costs(s,m,held);
     QuickEdit(s,m,records,lead,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
     Kits(s,m,records,lead);
     int chosenFighter=int(I(h,"@flag:fighter"));
@@ -451,9 +509,17 @@ void Loadout(const game::Mem& m, Instance& s) {
     for(auto& kv:s.progressInts)PubI(h,kv.first,kv.second);
     for(int j=0;j<4;++j){
         std::string k(1,"AXYB"[j]);
-        int idx=read(lead,8*j,false);
-        PubI(h,"kk.skill"+k,idx);
-        const auto move=describe(lead,8*j,false);
+        const bool known=lead>=0||held[j];
+        PubI(h,"kk.skill"+k,known?number(held[j],false):0);
+        const auto move=known?name(held[j],false):Label{"Unknown skill",""};
+        // DT_Skill: +0x20 attribute (1 body, 2 ki). The game's own icons.
+        {
+            static constexpr int usual[]={2,0,1,1};   // A X Y B before the table is known
+            int icon=usual[j];uint8_t kind=0;
+            const auto at=s.costs.find(held[j]);
+            if(at!=s.costs.end()&&m.Read(at->second+0x20,kind)&&kind&&kind<6)icon=kind==1?0:kind==2?1:2;
+            PubI(h,"kk.icon"+k,icon);
+        }
         for(int ht:{89,134,205,312}) publish(k,move,436,ht,32);
         for(int ht:{124,197,388}) publish(k,move,382,ht,36);
         publish(k,move,844,241,52);
@@ -465,6 +531,10 @@ void Loadout(const game::Mem& m, Instance& s) {
         // Command palette is in XYAB order, save data in AXYB order.
         // Match the complete FName before using the HUD availability bits.
         if(hud && pair){
+            // Some challenges fix the form: the game's own list is empty then.
+            bool any=false;
+            for(int slot=0;slot<4;++slot)any|=m.P(command.ptr+0xc80+slot*0x30+4)!=0;
+            blocked|=!any;
             for(int slot=0;slot<4;++slot){
                 auto row=command.ptr+0xc80+slot*0x30;
                 if(m.P(row+4)!=pair)continue;
@@ -474,7 +544,7 @@ void Loadout(const game::Mem& m, Instance& s) {
         }
         std::string id=form>=2&&form<int(std::size(transformations))+2?transformations[form-2]:"";
         const auto named=describe(lead,0x150+8*j,true);
-        for(int height:{89,144})PubT(h,"kk.slotForm"+k+std::to_string(height),draw(named,436,height,33,"301910","-"));
+        for(int height:{89,144})PubT(h,"kk.slotForm"+k+std::to_string(height),draw(named,436,height,33,named.empty?"A98B77":"301910","-"));
         if(!revert){
             if(id=="C001A_S_SKL005")blocked|=hp<=1;
             else if(id!="C011A_S_SKL005" && id!="C001A_S_SKL018")blocked|=!(ki>0);

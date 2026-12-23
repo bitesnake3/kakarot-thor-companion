@@ -19,7 +19,9 @@ struct Phase {const char *id,*title,*body; int phase;};
 struct Emblem {int serial; const char *name,*face;};
 struct Socket {int x,y,links;};
 struct Board {int leader,count,bg,threshold[9];const char* bonus[10]; Socket slots[40];};
-struct Node {int actor,page,cell;const char *id,*skill;int level,need,cost[6],gate; const char* title;};
+struct Node {int actor,page,cell;const char *id,*skill;int level,need,cost[6],gate; const char* title;
+    int kind=-1;  // stories sold separately: 0 melee, 1 ki, 2 form, 3 support, 4 passive
+};
 #include "kk_progress_gen.inc"
 struct Dependency {const char *parent,*child;int level;};
 static constexpr Dependency successors[]={
@@ -40,6 +42,12 @@ std::vector<string> Names(const Mem& m,U a){
     if(!Mem::Heap(p)||count>2048||count>m.D(a+12))return out;
     for(unsigned i=0;i<count;++i)out.push_back(Name(m,m.P(p+i*8)));
     return out;
+}
+// Save records 0-11 are the main story's fighters, 12-39 those of the stories sold separately.
+bool HasTree(int actor){
+    if(actor<0||actor>=40)return false;
+    static const auto have=[]{std::array<bool,40> a{};for(auto& n:nodes)a[size_t(n.actor)]=true;return a;}();
+    return have[size_t(actor)];
 }
 #include "kk_plan.inc"
 void ReadProgress(Instance& s,const Mem& m,U save,int actor){
@@ -143,7 +151,7 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     PubI(h,"kk.pinned",!pin.id.empty()&&pin.id==id);
     auto goalCount=[&](const Goal& goal){
         uint32_t n=0;
-        return goal.slot&&m.Read(save+0x1d6a8+(goal.slot-38)*12,n)&&n<=999?int(n):-1;
+        return goal.slot&&m.Read(BagAt(save,Purse(s.story.story))+0x19c8+(goal.slot-38)*12,n)&&n<=999?int(n):-1;
     };
     int rows=0;
     pin.source=0;pin.amount="";
@@ -206,7 +214,7 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     const Node* requirement=nullptr;
     const Node* nextSkill=nullptr;
     int path[25]{},remaining=0;
-    if(save&&actor>=0 && actor<12){
+    if(save&&HasTree(actor)){
         U base=save+0x100+actor*0x300;
         auto open=Names(m,base+0xf0),learned=Names(m,base+0x100);
         if(!open.empty()||!learned.empty())
@@ -264,7 +272,7 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
 }
 #include "kk_learn.inc"
 #include "kk_recovery.inc"
-void Costs(Instance& s,const Mem& m,U base){
+void Costs(Instance& s,const Mem& m,const U* held){  // the four attacks in play, A X Y B
     auto& g=s.game;
     if(g.Alive(m,g.skill)){
         U rows=m.P(g.skill.ptr+0x30);
@@ -283,7 +291,7 @@ void Costs(Instance& s,const Mem& m,U base){
     auto page=m.h->get_text?m.h->get_text(m.h->userdata,"__page"):nullptr;
     bool combat=page&&!std::strcmp(page,"fight");
     for(int i=0;i<4;++i){
-        auto it=s.costs.find(base?m.P(base+8*i):0);
+        auto it=s.costs.find(held[i]);
         float cost=0;
         if(it!=s.costs.end())m.Read(it->second+0x1c,cost);
         string k(1,"AXYB"[i]);

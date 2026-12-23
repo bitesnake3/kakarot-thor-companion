@@ -88,7 +88,7 @@ void Inventory(Instance& s,const Mem& m,U save){
         static constexpr int offsets[]={0,0xc00,0x1800,0x3000,0x4800};
         int count=0;
         const BagItem* chosen=nullptr;
-        if(group>=0&&group<5&&Mem::Heap(save)&&m.Read(save+0x1bce0+offsets[group],data)){
+        if(group>=0&&group<5&&Mem::Heap(save)&&m.Read(BagAt(save,Purse(s.story.story))+offsets[group],data)){
             for(auto& item:bagItems)if(item.group==group&&data[item.slot*3]>0&&data[item.slot*3]<=999){
                 if(!chosen||s.bagPick==item.id)chosen=&item;
                 string n=to_string(count++);
@@ -106,11 +106,9 @@ void Inventory(Instance& s,const Mem& m,U save){
             s.bagText["bag.name"]=Msg(523,76,46,'c',"FFDA57","-",row+"_Name");
             s.bagText["bag.large"]=BagArt(chosen->icon,162);
             s.bagText["bag.desc"]="module:kk:desc:"+row;
-            if(group==0&&(chosen->slot<=6||chosen->slot==10)){
-                constexpr const char* amounts[]={"10,000 HP","50,000 HP","200,000 HP","10% of max HP","20% of max HP","30% of max HP"};
-                string amount=chosen->slot==10?"all HP":amounts[chosen->slot-1];
-                s.bagText["bag.desc"]=Text(510,148,32,'c',"FFF4D6","-","Restores "+amount);
-            }
+            if(group==0)for(auto& a:healRows)if(a.slot==chosen->slot)
+                s.bagText["bag.desc"]=Text(510,148,32,'c',"FFF4D6","-","Restores "+
+                    (a.flat?HpNumber(unsigned(a.flat))+" HP":a.percent==100?"all HP":to_string(a.percent)+"% of max HP"));
             for(int i=0;i<count;++i){
                 string n=to_string(i);
                 s.bagNumbers["bag.on"+n]=s.bagNumbers["bag.id"+n]==chosen->id;

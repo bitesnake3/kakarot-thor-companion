@@ -20,6 +20,7 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -52,9 +53,44 @@ constexpr Landmark kLandmarks[] = {
 #include "kk_landmarks_gen.inc"
 };
 
-// EMapIcon (the game's enum) -> the game's own name for it. The picture is Micon<type - 1>.
+// EMapIcon (the game's enum) -> its picture, Micon<n>. One less than the type up to the player's marker,
+// then the stories sold separately brought pictures in an order of their own.
+int IconPicture(int t) {
+    if(t<=30)return t-1;
+    if(t>=37&&t<=47)return t+1;
+    switch(t){
+        case 48:return 40;case 58:return 1;case 59:case 60:case 61:case 62:return t-1;case 63:return 69;
+        case 64:return 30;case 65:return 64;case 66:return 67;case 67:return 66;
+        default:return t;
+    }
+}
+// EMapIcon -> the game's own name for it.
 const char* IconName(int t) {
     switch (t) {
+        case 41: return "Minimap_Mapicon_DroneCommander";
+        case 42: return "Minimap_Mapicon_Researcher";
+        case 43: return "Minimap_Mapicon_Submarine";
+        case 44: return "Minimap_Mapicon_GatheringSpot";
+        case 45: return "Minimap_Mapicon_MedicalRoom";
+        case 47: return "Minimap_Mapicon_Cpl003C";
+        case 49: case 52: return "Minimap_Mapicon_Villains";
+        case 50: return "Minimap_Mapicon_BigVillains";
+        case 51: case 54: case 55: return "Minimap_Mapicon_FoodStall";
+        case 53: return "Minimap_Mapicon_Flashback";
+        case 56: return "Minimap_Mapicon_VillainMissions";
+        case 59: return "Minimap_Mapicon_DLC6_ExtraEpisode";
+        case 60: return "Minimap_Mapicon_FieldMemory_battle";
+        case 61: return "minimap_Mapicon_FieldMemoriesInfo";
+        case 62: return "Minimap_Mapicon_FastTravelPlatform";
+        case 68: return "Minimap_Mapicon_VolcanrockTrader";
+        case 69: return "Npc_ex1101";
+        case 46: return "Minimap_Mapicon_StoryReplay";
+        case 57: return "Minimap_Mapicon_ReturnToMain";
+        case 58: return "Minimap_Mapicon_Restaurant";
+        case 64: return "Minimap_Mapicon_Bonfire";
+        case 65: return "Minimap_Mapicon_DLC7_FieldMemory";
+        case 66: return "Minimap_Mapicon_DriveInn";
+        case 67: return "Minimap_Mapicon_FloatingIsland";
         case 1: return "Minimap_Mapicon_FoodStuff";
         case 2: return "Minimap_Mapicon_Lunch";
         case 3: return "Minimap_Mapicon_Material";
@@ -65,7 +101,8 @@ const char* IconName(int t) {
         case 10: return "Minimap_Mapicon_Infomation_Store";
         case 12: return "Minimap_Mapicon_MiniGame_Baseball";
         case 13: return "Minimap_Mapicon_MiniGame_Race";
-        case 15: case 16: case 48: return "Minimap_Mapicon_Training";
+        case 48: return "Minimap_Mapicon_ClearPlay";
+        case 15: case 16: return "Minimap_Mapicon_Training";
         case 17: return "Minimap_Mapicon_Development";
         case 18: return "Minimap_Mapicon_Cooking";
         case 19: return "Minimap_Mapicon_Timemachine";
@@ -76,7 +113,7 @@ const char* IconName(int t) {
         case 28: return "Minimap_Mapicon_Dragon_Ball";
         case 30: case 31: case 34: case 35: return "Minimap_Mapicon_EvilEnemy";
         case 32: case 36: return "Minimap_Mapicon_EnemyBase";
-        case 33: case 60: return "Minimap_Mapicon_FieldMemory";
+        case 33: return "Minimap_Mapicon_FieldMemory";
         case 37: return "C_Minimap_Mapicon_CardGame";
         case 38: return "Minimap_Mapicon_Crowd";
         case 39: return "Minimap_Mapicon_CrowdTraining";
@@ -352,7 +389,7 @@ struct TouchTree {
         bool fit=false;
         double x=0,y=0,span=550,oldX=0,oldY=0,oldSpan=550;
         double lastX=0,lastY=0,lastSpan=0;
-    } views[12];
+    } views[40];
     game::U save=0;
     int actor=-1,command=0,pick=0,reset=0,first=0,list=0,role=-1;
     // What the map shows now. A new view waits for cmd.wake, so its pan resets on the same tick.
@@ -375,10 +412,11 @@ struct TreePurchase {
         List open{},learned{};
         std::vector<U> options,owned;
         std::array<uint32_t,6> wallet{};
+        int purse=0;
         unsigned level=0;
         bool operator==(const Quote& q)const{
             return world==q.world&&pawn==q.pawn&&save==q.save&&base==q.base&&key==q.key&&
-                owned==q.owned&&wallet==q.wallet&&level==q.level;
+                owned==q.owned&&wallet==q.wallet&&purse==q.purse&&level==q.level;
         }
     } quote;
     std::vector<Quote> plan; int goal=0,result=0;
@@ -417,6 +455,7 @@ struct Recovery {
     bool blocked=false;
 };
 #include "kk_atlas.h"
+#include "kk_purse.inc"
 struct Instance {
     atlas::State atlas;
     atlas::Frame atFrame;
@@ -475,6 +514,7 @@ struct Instance {
     game::U sparking=0;std::string sparkId;   // current transformation of the leader
     std::map<unsigned,std::string> rosterFace;  // from the game's party screen while it is open
     std::string foeFace,foeName;
+    int introTicks=0,introTail=0,lastCmd=0;double tapKi=0;  // see kk.intro and kk.took
     game::U foe=0;
     TouchTree touch;
     TreePurchase purchase;
@@ -483,16 +523,20 @@ struct Instance {
     std::map<game::U,game::U> passives;
     std::map<std::string,std::string> passiveTitles;
     int64_t menuTop=0;int menuShown=0;
+    int awayTicks=1000,waitBalls[7]{0,1,2,3,4,5,6};  // the balls on the waiting screen
+    int loadTicks=0;                                // with a player already there, see kk.loading
     struct Fighter {game::U actor=0,save=0;unsigned type=0,at=0;int slot=-1;} fighter[3];
     std::map<unsigned,std::string> typeCode;        // type number -> "001H", from fighters met so far
     std::map<std::string,std::string> fighterName;  // "001H" -> "Goku"
+    std::map<std::string,game::U> moveKey;          // "C001H_G_SKL001" -> its row in the skill table
+    std::map<game::U,std::string> skillId;          // FName -> "C001H_G_SKL008_2"
     std::map<game::U,std::string> skillRow;         // skill -> text row with the name, "-" without one
     game::U passiveRows=0;
     game::U formsBase=0;
     bool learnedForm=false;
     struct StoryScreen {
         int story=0;
-        bool cinematic=false;
+        bool cinematic=false,encounter=false;  // encounter: the camera flies to the enemies
         void Update(const game::Mem&,const game::State&,game::U,int);
     } story;
     atlas::TravelCanvas worldCanvas,areaCanvas,titleCanvas,hintsCanvas;
@@ -667,8 +711,8 @@ int PickMap(const std::string& row, int area, int story) {
     const std::string own = story > 0 ? "_DLC" + std::to_string(story) : "";
     for (const auto& key : {row.empty() ? row : row + own, row, field + own, std::string(field)})
         for (const auto& m : kMaps)
-            // The first 23 rows keep their exact spelling: Kame House stays on the map of its islands.
-            if (!key.empty() && m.field == area && (m.key < 23 ? key == m.row : same(key, m.row))) return int(&m - kMaps);
+            // The first 23 rows keep their exact spelling: Kame House (2) stays on the map of its islands.
+            if (!key.empty() && m.field == area && (m.key < 23 ? key == m.row && m.key != 2 : same(key, m.row))) return int(&m - kMaps);
     // The game keeps some pictures under the story's number only.
     for (const auto& m : kMaps)
         if (m.field == area && std::strncmp(m.row, field, 8) == 0) return int(&m - kMaps);
@@ -706,7 +750,7 @@ void PressSample(Instance& s,const EdenDsmodHostApi* h){
     else{in.zone=s.motion.zone;in.quest=s.motion.quest;}
     const auto pick=I(h,"kk.tPick");
     in.window=tree&&(pick>=10000||yes("kk.eOpen"));in.panel=tree&&pick>0&&pick<10000;
-    in.world=yes("ue.world")&&yes("ue.pawn");
+    in.world=yes("ue.world")&&yes("ue.pawn")&&!yes("kk.loading");
     in.dot=yes("kk.subDot")||yes("kk.awayDot");in.skills=int(std::max<int64_t>(0,I(h,"kk.skills")));
     in.balls=unsigned(s.balls);
     in.hero=game::U(std::max<int64_t>(0,I(h,"fight.hero")));
@@ -735,7 +779,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         std::ifstream ask("kk-has");
         if(ask.good()&&s->opened){
             std::ofstream out("kk-has.txt");std::string n;std::unique_lock<std::mutex> lock(s->mu);
-            while(ask>>n)out<<n<<' '<<s->lib.Has(n)<<' '<<s->lib.Text(n)<<'\n';
+            while(ask>>n)if(n[0]=='?')s->lib.Find(n.substr(1),out);else out<<n<<' '<<s->lib.Has(n)<<' '<<s->lib.Text(n)<<'\n';
         }
         probe::Run(h);
     }
@@ -761,6 +805,23 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         for(int i=0;i<4;++i) s->game.Step(mem);
     }
     s->story.Update(mem,s->game,world,s->ticks);
+    {
+        // The player exists before the loading screen goes away, at times in the wrong place.
+        // Never wait longer than 20 seconds for it.
+        const bool on=s->game.ok&&s->game.Loading(mem);
+        s->loadTicks=on?s->loadTicks+(I(h,"ue.pawn")>0):0;
+        const bool loading=on&&s->loadTicks<1200;
+        PubI(h,"kk.loading",loading);
+        // Three different Dragon Balls for every wait. The same three stay until it is over.
+        if(loading||!(world>0&&I(h,"ue.pawn")>0)){
+            if(s->awayTicks>60){
+                std::random_device seed;
+                for(int i=0;i<7;++i)std::swap(s->waitBalls[i],s->waitBalls[i+int(seed()%unsigned(7-i))]);
+            }
+            s->awayTicks=0;
+        }else ++s->awayTicks;
+        for(int i=0;i<3;++i)PubT(h,"kk.waitBall"+std::to_string(i),"module:kk:ball:"+std::to_string(s->waitBalls[i])+":1:96");
+    }
     // The field manager owns the displayed radar. The object scan can also
     // find a detached copy from the last cutscene, even in the same world.
     auto field=game::U(I(h,"pc.field"));
@@ -880,9 +941,15 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         I(h,"pc.top")==0&&I(h,"fight.count")==0&&I(h,"fight.enemyVisibility")==1&&
         I(h,"fight.hero")==I(h,"ue.pawn")&&F(h,"fight.hp")>0&&(!I(h,"@flag:cmd.open")||(s->atlas.drive&&I(h,"@flag:cmd.open")==1));
     bool available=safe&&(state==1||state==4)&&!s->placing&&!s->key_open;
+    // The stories sold separately travel on the game's own map: the World Map, or Fast Travel in the Demon Realm.
+    const bool demon=(s->story.story>=7?!worldOpen:s->story.story>0&&worldOpen)&&mapPage&&s->game.ok&&world==s->currentWorld&&
+        game::Mem::Heap(world)&&game::Mem::Heap(manager)&&mem.P(manager+32)==field&&I(h,"pc.top")==0&&
+        I(h,"fight.count")==0&&F(h,"fight.hp")>0&&!I(h,"@flag:cmd.open")&&!s->placing&&!s->key_open;
+    PubI(h,"kk.fastTravel",demon&&(state==1||state==4||s->worldStep==1));
     auto& at=s->atlas;
     bool starting=available&&at.f.mode==5&&at.f.travel&&travel>220&&at.field==field&&at.world==world&&
         !s->story.cinematic&&!s->worldStep&&atlas::idleDialog(mem,world);
+    const bool fast=demon&&(state==1||state==4)&&travel>220&&!s->story.cinematic&&!s->worldStep&&atlas::idleDialog(mem,world);
     if(at.f.mode==5&&travel>220&&!starting){at.f.mode=3;at.f.travel=false;at.dirty=true;}
     bool masking=starting||(at.drive&&at.world==world&&at.field==field);
     if(masking||s->worldCanvas.slate){
@@ -894,9 +961,9 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     if(masking||s->areaCanvas.slate)s->areaCanvas.set(mem,s->game,masking?mem.P(manager+0xa0):0);
     PubI(h,"kk.worldReady",available&&travel<=0);
     if(travel<=0){s->worldStep=s->worldWait=0;}
-    else if(!safe||(s->worldStep&&(s->travelWorld!=world||s->travelField!=field))||state==3)s->worldStep=-1;
+    else if((!safe&&!demon)||(s->worldStep&&(s->travelWorld!=world||s->travelField!=field))||state==3)s->worldStep=-1;
     else if(!s->worldStep){
-        if(starting){
+        if(starting||fast){
             s->travelField=field;s->travelWorld=world;s->worldStep=1;s->worldWait=0;pulse=1;
         }else s->worldStep=-1;
     }else if(s->worldStep==1){
@@ -1052,7 +1119,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         if(town && (ic.x<bounds.lx || ic.x>bounds.rx || ic.y<bounds.ly || ic.y>bounds.ry)) continue;
         types[kIcons+i]=ic.type;
         const char* row = IconName(ic.type);
-        slots[size_t(kIcons) + i] = {true, ic.x, ic.y, GIcon, MiconKey(ic.type==32 || ic.type==36 ? ic.type : ic.type-1, 42), row ? row : "", area_row};
+        slots[size_t(kIcons) + i] = {true, ic.x, ic.y, GIcon, MiconKey(IconPicture(ic.type), 42), row ? row : "", area_row};
     }
     for (size_t i = 0; i < s->quests.size() && i < size_t(kNumQuests) && live; ++i) {
         const auto& q = s->quests[i];
@@ -1148,7 +1215,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     if(nearby>=0){
         auto& sl=slots[nearby];
         int yards=int(std::round(std::hypot(sl.x-px,sl.y-py)/914.4))*10;
-        PubT(h,"kk.nearText",Text(726,72,32,'l',"FFF4D6","-","Nearest substory marker    /    "+std::to_string(yards)+" yd"));
+        PubT(h,"kk.nearText",Text(726,72,32,'l',"FFF4D6","-","Nearest substory    /    "+std::to_string(yards)+" yd"));
     }
     int dest=s->journal.request==1?nearby:s->journal.request==2?source:-1;
     if(dest>=0){
@@ -1163,10 +1230,10 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         if(type>=atlas::medalType)return 2;
         switch(type){
           case -1:return 0;
-          case 24:case 26:return 1;
-          case 6:case 7:case 8:case 33:case 60:return 2;
-          case 30:case 31:case 32:case 34:case 35:case 36:case 40:return 3;
-          case 1:case 2:case 3:case 10:case 17:case 18:return 4;
+          case 24:case 26:case 47:case 53:case 59:return 1;
+          case 6:case 7:case 8:case 33:case 60:case 65:return 2;
+          case 30:case 31:case 32:case 34:case 35:case 36:case 40:case 41:case 49:case 50:case 52:return 3;
+          case 1:case 2:case 3:case 10:case 17:case 18:case 51:case 54:case 55:case 58:case 66:case 68:case 69:return 4;
           case 28:return 5;
           case 5:return 6;
           case 15:case 16:case 25:case 27:case 39:case 48:return 7;

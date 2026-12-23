@@ -14,7 +14,7 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
     auto pc=ptr(ptr(ptr(instance,0x38),0),0x30);
     // The normal camera stays active in prerendered story movies.
     // Only accept the active demo list belonging to this world's game mode.
-    cinematic=false;
+    cinematic=encounter=false;
     auto demo=g.demo.ptr;
     auto mode=ptr(world,0x128);
     if(g.ok&&Mem::Heap(mode)&&Mem::Heap(demo)&&g.Alive(m,g.demo)&&
@@ -29,6 +29,7 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
         auto cls=ptr(target,16);
         if(Mem::Heap(cls)){
             auto name=m.ObjName(cls);
+            encounter=name=="ViewActorEncounter";
             cinematic=name=="CameraActorIngameDemo"||name=="CineCameraActor"||
                       name=="ViewActorTalkFocus"||name=="ViewActorCookDemo"||
                       name=="ViewActorSubQuest";

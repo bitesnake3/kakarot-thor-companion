@@ -68,7 +68,7 @@ void SkillAction(Instance& s,const Mem& m,U save,int actor){
             U base=save+0x100+actor*0x300;
             if(m.D(base+0x2c0)<unsigned(node->need))reason="Level too low";
             else if(s.progressInts["kk.parents"])reason="Needs prior skill";
-            for(int i=0;i<6;i++)if(m.D(save+0x54+i*4)<unsigned(node->cost[i]))reason="Need Z Orbs";
+            for(int i=0;i<6;i++)if(m.D(OrbsAt(save,Purse(s.story.story))+i*4)<unsigned(node->cost[i]))reason="Need Z Orbs";
         }else if(!buy.blocked&&pick%100==0)reason="Select node";
         PubT(h,"kk.why",Text(260,60,27,'l',"FFBA7B","-",reason));
     }

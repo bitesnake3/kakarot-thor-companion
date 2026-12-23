@@ -29,7 +29,8 @@ const buttons=(inputs,flags={})=>{
 assert.deepEqual(buttons({...solo,'fight.hp':0,'fight.count':1,'fight.capacity':1,'fight.list':1,'fight.party':1}),[]);
 assert.deepEqual(buttons(solo),['tap.LA','tap.LX','tap.LY']);
 assert.deepEqual(buttons({...solo,...skill('pX','')}),['tap.LA','tap.LY']);
-assert.deepEqual(buttons(solo,{'cmd.battle':108}),[]);
+assert.deepEqual(buttons(solo,{'cmd.battle':195}),[]);  // first press on its way
+assert.deepEqual(buttons(solo,{'cmd.battle':150}),buttons(solo));  // a retry gives way to any button
 const full={...solo,...skill('pB','C011A_S_SKL001'),'fight.ally0':100,'fight.ally1':200,
  'fight.ally0Type':1,'fight.ally1Type':21,'kk.ally0':0,'kk.ally1':9,'kk.hpAlly0':5000,'kk.hpAlly1':2400,
  ...skill('gAssist0','C001A_S_SKL001'),...skill('gAssist1','C001A_C_SKL001'),
@@ -115,10 +116,23 @@ console.log('Support recast blocks both moves and cancels pending input for that
 for (const key of ['LX','LY','LA','LB','RX','RY','RA','RB']) {
  const start=M.actions['tap.'+key].value;
  for(let t=10;t>0;t--){
-  const v=snapshot({...M.flags,'cmd.battle':start-10+t},full);
+  const v=snapshot({...M.flags,'cmd.battle':start-98+t},full);
   assert.equal(v['cmd.'+key+'.lead'],Number(t>=2));
   assert.equal(v['cmd.'+key+'.fire'],Number(t===2));
  }
+ // Three presses 0.7 s apart, none after the attack has cost Ki, all of them after the intro.
+ const run=(inputs,until=1e9)=>{
+  let count=start,out=[];
+  for(let t=0;count&&t<300;++t){
+   const v=snapshot({...M.flags,'cmd.battle':count},{...inputs,...(t>=until?{'kk.took':1}:{}),...(inputs.wait>t?{'kk.intro':1}:{})});
+   if(v['cmd.'+key+'.fire'])out.push(t);
+   count=v['cmd.next'];
+  }
+  return out;
+ };
+ assert.deepEqual(run(full),[8,52,96]);
+ if(key[0]==='L')assert.deepEqual(run(full,20),[8]);
+ assert.deepEqual(run({...full,wait:60}),[68,112,156]);
 }
 console.log('Verified modifier overlap on every super and support shortcut.');
 // Forms: ZL + ZR held, up to three presses, none once the form has changed. Reverting presses once.

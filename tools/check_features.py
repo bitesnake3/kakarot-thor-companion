@@ -17,10 +17,12 @@ out=r"""
 using namespace std;
 using U=uint64_t;
 namespace game {using U=uint64_t;}
+"""+(kk/'kk_purse.inc').read_text()+r"""
 namespace progress {}
 struct Instance {
 """+chunk('kk_module.cpp','    struct Recap {','    int kitView')+r"""
  struct { int go=0; } journal;
+ struct { int story=0; } story;
 };
 string page;
 struct Host {

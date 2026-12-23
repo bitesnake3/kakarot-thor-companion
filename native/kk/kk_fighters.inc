@@ -31,11 +31,21 @@ std::string FighterName(Instance& s,const std::string& code){
     if(code.size()!=4)return {};
     if(auto it=s.fighterName.find(code);it!=s.fighterName.end())return it->second;
     std::unique_lock<std::mutex> lock(s.mu,std::try_to_lock);
-    if(!lock||!s.opened)return {};
+    if(!lock||!s.opened||!s.lib.TextReady())return {};   // never read that big table on the game's tick
     std::string name;
     for(auto& r:{"Cpl"+code,"Cpl"+code.substr(0,3)+"A"})if(name.empty())name=s.lib.Text(r);
     if(auto p=name.find(" (");p!=std::string::npos&&p)name.resize(p);
     return s.fighterName[code]=name;
+}
+// An FName with its number. A name never changes, and each lookup is several reads of the game's memory.
+const std::string& SkillId(Instance& s,const game::Mem& m,game::U pair){
+    static const std::string none;
+    if(auto it=s.skillId.find(pair);it!=s.skillId.end())return it->second;
+    std::string id=m.Name(uint32_t(pair));
+    if(id.empty())return none;
+    if(pair>>32)id+="_"+std::to_string((pair>>32)-1);
+    if(s.skillId.size()>600)s.skillId.clear();
+    return s.skillId[pair]=id;
 }
 // Text row with the name of any skill in the game's table, by its full FName.
 std::string LiveSkillRow(Instance& s,const game::Mem& m,game::U key){
@@ -44,7 +54,7 @@ std::string LiveSkillRow(Instance& s,const game::Mem& m,game::U key){
     if(at==s.costs.end())return {};
     auto row=PaletteString(m,at->second+0x28);
     std::unique_lock<std::mutex> lock(s.mu,std::try_to_lock);
-    if(!lock||!s.opened)return {};
+    if(!lock||!s.opened||!s.lib.TextReady())return {};   // never read that big table on the game's tick
     if(row.empty()||s.lib.Text(row).empty())row="-";
     return s.skillRow[key]=row;
 }
@@ -71,15 +81,20 @@ int FighterSlot(Instance& s,const game::Mem& m,game::U records,int who){
     if(code.compare(0,3,"042")==0)return f.slot=12;
     if(code.compare(0,3,"043")==0)return f.slot=13;
     // Every other record holds moves of its own fighter: C001H_... belongs to cpl001_H.
-    int loose=-1,count=0;
+    // A training ground can put in another model of the same fighter: cpl003_G plays with the record of
+    // C003F_... So the closest earlier version counts when none matches.
+    int loose=-1,count=0,close=-1;char letter=0;
     for(int slot=14;slot<40;++slot){
         std::string id;
         for(int j=0;j<4&&id.empty();++j)if(U pair=m.P(records+0x100+U(slot)*0x300+U(8*j)))id=m.Name(uint32_t(pair));
         if(id.size()<5||id[0]!='C')continue;
         if(id.compare(1,4,code)==0)return f.slot=slot;
-        if(id.compare(1,3,code,0,3)==0){loose=slot;++count;}
+        if(id.compare(1,3,code,0,3)==0){
+            loose=slot;++count;
+            if(id[4]<code[3]&&id[4]>letter){letter=id[4];close=slot;}
+        }
     }
-    return f.slot=count==1?loose:-1;
+    return f.slot=close>=0?close:count==1?loose:-1;
 }
 // Every name on the lower screen, in each size it is used.
 void Nicks(Instance& s,const game::Mem& m){
@@ -96,7 +111,10 @@ void Nicks(Instance& s,const game::Mem& m){
         if(who>=0){
             if(!actor[who])return who?"":"Player";
             type=m.D(actor[who]+0x658);
-            if(OpenMenu::portrait(type)<=0){code=FighterCode(m,actor[who]);if(code.size()==4)s.typeCode[type]=code;}
+            if(OpenMenu::portrait(type)<=0){
+                if(auto it=s.typeCode.find(type);it!=s.typeCode.end())code=it->second;
+                else if(code=FighterCode(m,actor[who]);code.size()==4)s.typeCode[type]=code;
+            }
         }else{
             const int row=r.step!=5?-1:source==17?r.choice:r.rowIndex(source-5);
             if(row<0||row>=r.count)return {};

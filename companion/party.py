@@ -7,6 +7,9 @@ from field import text,msg,tex
 from menu import tabs,skill_badge,gate,image,GOLD,DARK,CREAM
 
 DATA=json.loads(Path(__file__).with_name('skilltree.json').read_text())
+# Fighters from the stories sold separately, by save record.
+MORE=json.loads(Path(__file__).with_name('dlctrees.json').read_text())
+TREES=[*enumerate(DATA['trees']),*((int(slot),tree) for slot,tree in MORE.items())]
 PASS=list(DATA['passive'])
 FLAGS=dict(bagTab=0,knowPick=0,fighter=0,treePick=0,slotPick=0,**{"cmd.open":0,"cmd.kit":0})
 PAGES={'kits':'Loadouts','tree':'Skill Tree','know':'Know-How','roster':'Fighters','lineup':'Change party'}
@@ -151,10 +154,14 @@ class Screen:
         badge=0 if assist else 91
         im=chrome.slab(w,h,'#ffda62' if form else '#51291c' if assist else '#643019','#cd8541',badge)
         if form:ImageDraw.Draw(im).polygon([(22,5),(91,5),(74,h-6),(5,h-6)],'#8c4012')
-        self.own(x,y,im,g)
+        if form:
+            on=self.cond(f'{g} && fight.form{k[1]}');off=self.cond(f'{g} && fight.form{k[1]} == 0')
+            self.own(x,y,im,on)
+            self.own(x,y,chrome.slab(w,h,'#38201a','#7a5236'),off)
+        else:self.own(x,y,im,g)
         if badge:
             def icon(i):return tex('Icon_Skill00:@%d,%d,100,100'%(i%3*100,i//3*100),58,58)
-            if form:self.img([x+22,y+(h-58)//2,58,58],icon(2),g)
+            if form:self.img([x+22,y+(h-58)//2,58,58],icon(2),on)
             else:self.choices([x+22,y+(h-58)//2,58,58],'fight.'+k+'Icon',[icon(i) for i in (0,1,5)],g)
         width=w-badge-50
         if form:
@@ -215,11 +222,11 @@ class Screen:
             self.txt(35,y+4,1169,99,'Support '+str(i+1)+'   /   Not assigned',31,'DAAF80','c',self.cond(f'pc.party && fight.support{i} == 0 && fight.solo == 0'))
         for solo in [0,1]:
             g=self.cond(f'pc.party && fight.solo == {solo} && pc.forms')
-            y=464 if not solo else 240
+            y=456 if not solo else 240
             self.title(y,'Transformations',g)
             for j,k in enumerate('XYAB'):
                 self.move(32+j%2*595,y+30+j//2*(100+55*solo),577,89+55*solo,'T'+k,j+5,g)
-        for solo,forms,y,step in [(0,1,699,100),(0,0,464,216),(1,0,247,323),(1,1,608,145)]:
+        for solo,forms,y,step in [(0,1,702,100),(0,0,464,216),(1,0,247,323),(1,1,608,145)]:
             g=self.cond(f'pc.party && fight.solo == {solo} && pc.forms == {forms}')
             self.title(y,'Super Attacks',g,'FFAA55')
             for j,k in enumerate('XYAB'):
@@ -325,6 +332,7 @@ class Screen:
             self.hit([x+4,y,369,130],pick(i+1),'Choose fighter',g)
             self.img([x+12,y+8,114,114],'',g,src_bind='kk.pf'+str(i))
             self.ws[-1].update(draggable=True,payload=i+1,drag_scale=1.14)
+        self.txt(40,420,1160,98,'No other fighters to choose here',38,GOLD,'c',self.cond(choose+' && kk.pick0 == 0'))
         self.btn(52,798,451,99,'Cancel',pick(15),False,choose)
         self.btn(682,798,506,99,'Remove support',pick(17),False,self.cond(choose+' && kk.removeSupport'))
         self.txt(40,255,1160,98,'Use this fighter in this slot?',42,CREAM,'c',self.cond(review+' && kk.candidate != 15'))
@@ -604,8 +612,8 @@ class Screen:
             self.txt(x,y,564,168,'Empty',33,'D6B397','c',self.cond(quick+' && '+slot+' == 0'))
             self.own(x,y,chrome.slab(564,168,'#903B0E','#FFDC53'),self.cond(f'{review} && bag.replace == {i+1}'))
             self.hit([x+9,y+2,546,164],assign(i+1),'Select shortcut',self.cond(f'{editing} && bag.change{i}'))
-            self.choices([x+32,y+23,122,122],slot,['']+[battle.item_art(cell,122) for _,cell in battle.RECOVERY],quick)
-            self.choices([x+165,y+23,359,69],slot,['']+[msg(359,69,35,'Item_'+str(id_)+'_Name') for id_,_ in battle.RECOVERY],quick)
+            self.img([x+32,y+23,122,122],'',quick,src_bind='kk.ib'+str(i))
+            self.img([x+165,y+23,359,69],'',quick,src_bind='kk.im'+str(i))
             self.img([x+344,y+91,180,60],'',self.cond(quick+' && '+slot+' > 0'),src_bind='kk.n.q'+str(i))
         self.btn(52,756,529,111,'Back to items',self.pick('bagTab',0),False,normal)
         self.shortcut(650,756,533,111,'Open Items in game',1,normal)
@@ -627,7 +635,7 @@ class Screen:
 def tree_layout():
     from pathlib import Path
     points=[];links=[]
-    for actor,(items,lines) in enumerate(DATA['trees']):
+    for actor,(items,lines) in TREES:
         groups=list(dict.fromkeys((x//5,y//5) for i,x,y,*_ in sorted(items)))
         for i,x,y,*_ in sorted(items):
             pick=groups.index((x//5,y//5))*100+(y%5)*5+x%5+1
@@ -637,11 +645,11 @@ def tree_layout():
         return 'constexpr '+name+'[]={\n'+''.join('{'+','.join(map(str,row))+'},\n' for row in data)+'};\n'
     (Path(__file__).resolve().parents[1]/'native/kk/kk_tree_layout.inc').write_text(
         '// Generated from skilltree.json by party.tree_layout.\n'+rows('Point points',points)+rows('Link links',links),encoding='ascii')
-    return max(len(t[0]) for t in DATA['trees'])
+    return max(len(t[0]) for _,t in TREES)
 
 def tree_areas(atlas):
     count=tree_layout()
-    for actor,(items,_) in enumerate(DATA['trees']):
+    for actor,(items,_) in TREES:
         key=str(3000+actor)
         atlas['zone_area'][key]=key
         atlas['areas'][key]=dict(min=[0,0],max=[2400,2400],image='module:kk:tbg:'+str(actor),clamp_view=True,

@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,10 @@ public:
     bool Has(const std::string& name) const;  // a texture with this base name exists
     // English game text (messageData) by row name, "" when missing.
     std::string Text(const std::string& key);
+#ifdef KK_PROBE
+    void Find(const std::string& part,std::ostream& out){Text("");for(auto& [k,v]:text_)if(k.find(part)!=std::string::npos||v.find(part)!=std::string::npos)out<<k<<" = "<<v<<'\n';}
+#endif
+    bool TextReady() const { return text_loaded_; }
     size_t Paks() const { return paks_.size(); }
 private:
     bool Fonts();

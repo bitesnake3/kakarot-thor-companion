@@ -54,6 +54,13 @@ struct State {
     U class_class = 0, bpgc = 0, wbpgc = 0;  // UClass "Class", "BlueprintGeneratedClass", "WidgetBlueprintGeneratedClass"
     Ref party{-1,0};
     U k_party=0,k_party01=0;
+    // The game's loading screen: one widget, owned by the game instance, visible (3) only during a load.
+    U k_loading=0;Ref loading{-1,0};
+    bool Loading(const Mem& m){
+        if(loading.ptr&&!Alive(m,loading)){loading={-1,0};k_loading=0;}
+        uint8_t vis=0;
+        return loading.ptr&&m.Read(loading.ptr+0xc3,vis)&&vis==3;
+    }
     static bool PartyName(const std::string& n){return n=="Start_Party_C"||n=="Start_Party01_C";}
     U k_demo=0;Ref demo{-1,0};
     U k_manager=0;Ref manager{-1,0};
@@ -123,7 +130,7 @@ struct State {
                 const U k = m.P(o + 0x10);
                 if (!k) continue;
                 if (k == class_class || (bpgc && k == bpgc) || (wbpgc && k == wbpgc)) {
-                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_skill && k_table && k_command && (k != wbpgc || !inMenu)) continue;
+                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) continue;
                     const std::string n = m.ObjName(o);
                     if (n == "BlueprintGeneratedClass") bpgc = o;
                     else if (n == "WidgetBlueprintGeneratedClass") wbpgc = o;
@@ -134,6 +141,7 @@ struct State {
                     else if (n == "ATCommunityManager") k_manager=o;
                     else if (n == "Start_Commu_Brd_C") k_community=o;
                     else if (n == "Start_Party_C") k_party = o;
+                    else if (n == "Loading_C") k_loading = o;
                     else if (n == "Start_Party01_C") k_party01 = o;  // DAIMA Part 1, with a guest
                     else if(n=="Battle_Command_C") k_command=o;
                     else if(n=="DataTable") k_table=o;
@@ -144,6 +152,8 @@ struct State {
                 if(k==k_demo && !(m.D(o+8)&0x30) && m.P(o+32)==m.P(m.h->get_i64(m.h->userdata,"ue.world",0)+0x128))demo={i,o};
                 if(k_manager && k==k_manager && !(m.D(o+8)&0x30) && m.P(o+32)==m.P(m.h->get_i64(m.h->userdata,"ue.world",0)+0x128))manager={i,o};
                 if(k_community && k==k_community && !(m.D(o+8)&0x30) && inMenu && m.P(o+0x618)==U(m.h->get_i64(m.h->userdata,"pc.top",0)) && m.D(o+0x508)>0)community={i,o};
+                if(k_loading && k==k_loading && !(m.D(o+8)&0x30) && !loading.ptr && m.ObjName(o)=="Loading_C" &&
+                    m.ObjName(m.P(o+32)).rfind("BP_ATGameInstance",0)==0)loading={i,o};
                 if(k_command && k==k_command && !(m.D(o+8)&0x30) && m.ObjName(o)=="Battle_Command_C"
                     && Mem::Heap(m.P(o+0x7f0)))command={i,o};
                 if(k_table && k==k_table && !passive.ptr && m.ObjName(o)=="PassiveSkillTable")passive={i,o};

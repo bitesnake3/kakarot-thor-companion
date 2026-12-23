@@ -2,6 +2,7 @@
 // when HP is low, substories in reach, and the end of a tracked trip.
 struct Alerts {
     using U=game::U;
+    int closed=0;                      // ticks since skills could last be learned, outside the game's menu
     int skills=0,actor=-1,age=0;       // leader's skills that can be bought right now
     U save=0;
     int quests=0,questHold=0;          // substories in progress, blue marker seen lately
@@ -43,12 +44,17 @@ struct Alerts {
 };
 // Slot of the item to use at low HP: the smallest that leads back to half, else the strongest.
 // ids: 1 to 3 Vitadrinks (fixed amount), 4 to 6 Healades (share of max HP), 10 Senzu Bean (kept for last).
+struct HealRow { int slot,flat,percent; };
+static constexpr HealRow healRows[]={
+#include "kk_heal_rows.inc"
+};
 int HealSlot(const int (&ids)[4],const unsigned (&qty)[4],double hp,double top){
-    static constexpr double amount[]={0,10000,50000,200000,.10,.20,.30};
     int best=0;double gain=0;bool enough=false;
     for(int i=0;i<4;++i){
-        int id=ids[i];if(!qty[i]||!(id>=1&&id<=6||id==10))continue;
-        double g=id==10?1e12:id<=3?amount[id]:amount[id]*top;
+        const HealRow* row=nullptr;
+        for(auto& a:healRows)if(qty[i]&&a.slot==ids[i])row=&a;
+        if(!row)continue;
+        const double g=row->percent==100?1e12:row->flat?row->flat:row->percent*.01*top;
         bool ok=hp+g>=.5*top;
         if(!best||(ok&&!enough)||(ok==enough&&(ok?g<gain:g>gain))){best=i+1;gain=g;enough=ok;}
     }
