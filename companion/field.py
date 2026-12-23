@@ -270,13 +270,12 @@ def install(widgets, asset, action, hit, go, calc):
                    size_world=span,size=256)
               for i,span in enumerate([10000,40000,160000,640000])]
 
-    atlas = dict(style=dict(background='#FF2C6D32'), areas={}, zone_area={str(i):str(i) for i in range(len(rows))})
+    atlas = dict(style=dict(background='#FF2C6D32'), areas={}, zone_area={})
     for i, (row, lx, ly, rx, ry, tex_name, field_no, name) in enumerate(rows):
-        atlas['areas'][str(i)] = dict(min=[lx, -ry], max=[rx, -ly], image=tex(tex_name), clamp_view=False,
-                                      dynamic_markers=[places,*searches,focus_ring,pins,me])
-        # Keep both tiers on the same world coordinates and gesture view.
+        # One sharpened picture per area. The module only asks for these keys (kk.area).
         key=str(1000+i)
-        atlas['areas'][key]=dict(atlas['areas'][str(i)],image=tex(tex_name)+':h2')
+        atlas['areas'][key]=dict(min=[lx, -ry], max=[rx, -ly], image=tex(tex_name)+':h2', clamp_view=False,
+                                 dynamic_markers=[places,*searches,focus_ring,pins,me])
         atlas['zone_area'][key]=key
 
     zin=action('kk_zoom_in',kind='flag',flag='cmd.zoom',value=1)
@@ -288,7 +287,7 @@ def install(widgets, asset, action, hit, go, calc):
 
     # Map: the player's area, following the player until panned. Tap the area name to reset.
     local_start=len(widgets)
-    widgets.append(dict(type='map', id=VIEW, rect=MAP_RECT, area='3', area_bind='kk.area', area_label=False, bg='#FF2C6D32',
+    widgets.append(dict(type='map', id=VIEW, rect=MAP_RECT, area='1003', area_bind='kk.area', area_label=False, bg='#FF2C6D32',
                         need_bind='kk.ready', pan_zoom=True, min_zoom=0.45, max_zoom=4.5,
                         view_rect_x0_bind='kk.vx0', view_rect_y0_bind='kk.vy0',
                         view_rect_x1_bind='kk.vx1', view_rect_y1_bind='kk.vy1', view_rect_pad=0,

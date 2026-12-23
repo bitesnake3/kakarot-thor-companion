@@ -16,7 +16,7 @@ from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS
 
 ROOT=Path(__file__).resolve().parents[1]
 TITLE='010051C0134F8000'
-VERSION='1.31.0'
+VERSION='1.32.0'
 RUNTIME=17
 OUT=ROOT/'out'
 BUILDER=Path(os.environ.get('EDEN_COMPANIONS',ROOT.parent/'eden-duo-companions'))/'tools/build_dualscreen_package.py'
@@ -501,8 +501,10 @@ def build():
     for i,dest in enumerate(menu.IDS+['victory'],1):
         controls['page_binds'].append(dict(point='kk.nav',equals=i,when_equal=dict(page=dest)))
     table=press.install(pages,asset,field.text)
-    if '--press' in sys.argv:press.HEADER.write_text(table,encoding='utf8',newline='\n');print('wrote',press.HEADER.name);return
-    assert press.HEADER.read_text(encoding='utf8')==table,'run gen.py --press, then build the module again'
+    names=press.HEADER.with_name('kk_nicks_gen.inc')
+    if '--press' in sys.argv:
+        press.HEADER.write_text(table,encoding='utf8',newline='\n');names.write_text(battle.nick_table(),encoding='utf8',newline='\n');print('wrote',press.HEADER.name,names.name);return
+    assert press.HEADER.read_text(encoding='utf8')==table and names.read_text(encoding='utf8')==battle.nick_table(),'run gen.py --press, then build the module again'
     startup.install(pages,asset,calc)
     shorten()
     # Reset behind the curtain on loss of the player, never on battle entry.

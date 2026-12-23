@@ -53,7 +53,8 @@ struct State {
     U objects = 0;                 // FUObjectItem** chunk table
     U class_class = 0, bpgc = 0, wbpgc = 0;  // UClass "Class", "BlueprintGeneratedClass", "WidgetBlueprintGeneratedClass"
     Ref party{-1,0};
-    U k_party=0;
+    U k_party=0,k_party01=0;
+    static bool PartyName(const std::string& n){return n=="Start_Party_C"||n=="Start_Party01_C";}
     U k_demo=0;Ref demo{-1,0};
     U k_manager=0;Ref manager{-1,0};
     U k_community=0;Ref community{-1,0};
@@ -133,6 +134,7 @@ struct State {
                     else if (n == "ATCommunityManager") k_manager=o;
                     else if (n == "Start_Commu_Brd_C") k_community=o;
                     else if (n == "Start_Party_C") k_party = o;
+                    else if (n == "Start_Party01_C") k_party01 = o;  // DAIMA Part 1, with a guest
                     else if(n=="Battle_Command_C") k_command=o;
                     else if(n=="DataTable") k_table=o;
                     else if(n=="CompositeDataTable") k_skill=o;
@@ -152,11 +154,11 @@ struct State {
                 }
                 // Menu blueprints are unloaded and recreated between visits.
                 // Check the instance name as well as the current class.
-                if (k == k_party && !(m.D(o+8) & 0x30)) {
+                if ((k == k_party || k == k_party01) && !(m.D(o+8) & 0x30)) {
                     uint8_t vis=0;
                     if (m.Read(o+0xc3,vis) && vis==3) {
                         // A closed screen stays in memory until the next clean-up. Never swap the one on screen for it.
-                        if (m.ObjName(o)=="Start_Party_C" && (OnScreen(m,o) || !Alive(m,party) || !OnScreen(m,party.ptr))) party={i,o};
+                        if (PartyName(m.ObjName(o)) && (OnScreen(m,o) || !Alive(m,party) || !OnScreen(m,party.ptr))) party={i,o};
                     }
                 }
                 if (k != k_icon && k != k_point && k != k_navi && k != k_map) continue;

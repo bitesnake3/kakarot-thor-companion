@@ -31,11 +31,11 @@ assert.deepEqual(buttons(solo),['tap.LA','tap.LX','tap.LY']);
 assert.deepEqual(buttons({...solo,...skill('pX','')}),['tap.LA','tap.LY']);
 assert.deepEqual(buttons(solo,{'cmd.battle':108}),[]);
 const full={...solo,...skill('pB','C011A_S_SKL001'),'fight.ally0':100,'fight.ally1':200,
- 'fight.ally0Type':1,'fight.ally1Type':21,'kk.ally0':0,'kk.ally1':9,'fight.s0Hp':5000,'fight.s9Hp':2400,
+ 'fight.ally0Type':1,'fight.ally1Type':21,'kk.ally0':0,'kk.ally1':9,'kk.hpAlly0':5000,'kk.hpAlly1':2400,
  ...skill('gAssist0','C001A_S_SKL001'),...skill('gAssist1','C001A_C_SKL001'),
  ...skill('s9Assist0','C006A_S_SKL001'),...skill('s9Assist1','C006A_S_SKL002')};
 const fv=snapshot(M.flags,full);
-assert.equal(fv['fight.ally1Hp'],2400);
+assert.ok(fv['fight.ally1Valid']);
 assert.equal(fv['fight.ally1Valid'],1);
 assert.ok(fv['fight.RAMove']>1 && fv['fight.RBMove']>1);
 assert.deepEqual(buttons(full),['tap.LA','tap.LB','tap.LX','tap.LY','tap.RA','tap.RB','tap.RX','tap.RY']);

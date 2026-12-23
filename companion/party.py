@@ -19,13 +19,10 @@ def reader(at,world,names):
     at('pc.topVis',hud+['0x688','0xc3'],'u8')
     at('pc.field',hud)
     # ATSaveGameIndividualCharacter, with Status and Boost inline.
-    for i in range(16):
+    # The module publishes level and HP of the current fighters (Numbers in kk_palette.inc).
+    at('pc.s0.level',save+['0x3c0'],'u32')
+    for i in (0,7):
         base=0x100+0x300*i
-        for key,off in [('level',0x2c0),('exp',0x2c8),
-                        ('hpUp',0x2e0),('kiUp',0x2e4),('atk',0x2e8),('def',0x2ec),
-                        ('range',0x2f0),('guard',0x2f4),('learned',0x108)]:
-            at(f'pc.s{i}.{key}',save+[hex(base+off)],'u64' if key=='exp' else 'u32')
-        if i not in (0,7):continue
         for j in range(8):
             k=f'pc.s{i}.pass{j}'
             path=save+[hex(base+0x110+8*j)]
@@ -77,8 +74,7 @@ def common(calc):
     calc('pc.choice','@flag:fighter == 1 && fight.support0 ? 1 : (@flag:fighter == 2 && fight.support1 ? 2 : 0)')
     calc('pc.who','pc.choice == 1 ? fight.ally0Who : pc.choice == 2 ? fight.ally1Who : fight.who')
     calc('pc.slot','pc.choice == 1 ? fight.ally0Slot : pc.choice == 2 ? fight.ally1Slot : kk.lead')
-    for name in ['level','exp','hpUp','kiUp','atk','def','range','guard','learned']:
-        calc('pc.'+name,''.join(f'pc.slot == {i} ? pc.s{i}.{name} : ' for i in range(16))+'0')
+    calc('pc.level','kk.lvPick')
     calc('pc.valid','pc.slot >= 0 && pc.level > 0 && pc.level <= 999')
     calc('pc.pad','fight.active == 0 && ue.world > 0 && ue.pawn > 0 && pc.field > 0')
     calc('pc.party','@flag:slotPick == 0')
@@ -118,7 +114,7 @@ class Screen:
         self.txt(458,y-25,320,50,s,33,col,'c',g)
     def actor(self,key,x,y,size,tx,ty,w,g=None):
         self.img([x,y,size,size],'',g,src_bind=battle.FACES[key])
-        self.choices([tx,ty,w,65],key,[text(w,65,43 if size>150 else 33,n,CREAM) for n in ['Fighter']+[n for _,n in battle.PORTRAITS]],g)
+        self.img([tx,ty,w,65],'',g,src_bind=battle.nick(key,w,65,43 if size>150 else 33,CREAM))
     def base(self):
         bg=Image.new('RGBA',(1240,936),'#24100d');pen=ImageDraw.Draw(bg)
         for i in range(24):
@@ -137,7 +133,8 @@ class Screen:
                 self.img([535,y,340,54],'',g,src_bind='kk.n.'+k)
                 self.ws.append(dict(type='bar',rect=[465,y+56,410,18],bind='m'+k,max_bind='fight.'+k+'Max',color='#FF'+c,bg='#FF190D09',frame=0,**gate(g)))
             self.btn(904,12,301,78,'Change party',self.go('lineup'),False,g)
-            self.btn(904,100,301,78,'Loadouts',self.go('kits'),False,g)
+            # Slots from 12 on are fighters the loadouts cannot number.
+            self.btn(904,100,301,78,'Loadouts',self.go('kits'),False,self.cond('pc.party && kk.lead < 12'))
         else:
             for j,(name,k) in enumerate([('EXP','exp'),('Skills learned','learned')]):
                 self.txt(472,22+76*j,255,60,name,29,GOLD,'l','pc.valid')
@@ -161,9 +158,7 @@ class Screen:
             else:self.choices([x+22,y+(h-58)//2,58,58],'fight.'+k+'Icon',[icon(i) for i in (0,1,5)],g)
         width=w-badge-50
         if form:
-            src=[text(width,h,32,'Empty',DARK)]+[(text(width,h,33,'Potara',DARK) if s=='C001A_S_SKL018' else msg(width,h,33,battle.message(s),DARK)) for s in battle.FORMS]+[text(width,h,32,'Form '+str(slot-4),DARK)]
-            bind=self.calc('pc.form'+k[1],f'fight.form{k[1]} ? (fight.formName{k[1]} > 0 ? fight.formName{k[1]} : {len(battle.FORMS)+1}) : 0')
-            self.choices([x+badge+24,y,width,h],bind,src,g)
+            self.img([x+badge+24,y,width,h],'',g,src_bind=f'kk.slotForm{k[1]}{h}')
         else:
             self.img([x+badge+24,y,width,h],'',g,src_bind='kk.move'+k+str(h))
         label=self.ws.pop()
@@ -240,12 +235,7 @@ class Screen:
         self.btn(895,49,310,91,'Done',self.pick('slotPick',0),True,g)
         self.title(241,'Equipped',g)
         self.own(33,283,chrome.panel(1174,122),g)
-        for c in range(3):
-            guard=self.cond(f'pc.edit && {pick} > {4*c} && {pick} <= {4*c+4}')
-            sources=battle.move_sources(1090,110,42,'Unidentified skill','Empty',battle.MOVES if c==0 else battle.ASSISTS) if c!=1 else [text(1090,110,40,'Empty')]+[(text(1090,110,40,'Potara') if s=='C001A_S_SKL018' else msg(1090,110,40,battle.message(s))) for s in battle.FORMS]+[text(1090,110,40,'Transformation')]
-            binds=[('pc.form'+k if c==1 else 'fight.'+('R' if c==2 else '')+k+'Move') for k in 'XYAB']
-            bind=self.calc(f'pc.equipped{c}',''.join(f'{pick} == {4*c+i+1} ? {b} : ' for i,b in enumerate(binds))+'0')
-            self.choices([78,289,1090,110],bind,sources,guard)
+        self.img([78,289,1090,110],'',g,src_bind='kk.slotNow')
         self.txt(45,487,1150,92,'Field editing unavailable for this slot.',34,GOLD,'c',self.cond('pc.edit && kk.quick == 0'))
         active=self.cond('pc.edit && pc.pad && pc.top == 0 && kk.quick')
         self.quick_controls(active)
@@ -321,17 +311,16 @@ class Screen:
         self.shortcut(302,759,636,110,'Open Party in game',2,idle)
         def pick(i):
             return self.action('lineup'+str(i),kind='module',action='kk.party',argument=i)
-        actors=battle.PORTRAITS
         def card(key,x,y,w,h,g,face):
             self.own(x,y,chrome.slab(w,h,'#482419','#c58343'),g)
             size=h-16
             self.img([x+12,y+8,size,size],'',g,src_bind=face)
             width=w-size-39
-            self.choices([x+size+17,y,width,h],key,[text(width,h,33 if h<160 else 47,n,CREAM,'c') for n in ['Fighter']+[n for _,n in actors]],g)
+            self.img([x+size+17,y,width,h],'',g,src_bind=battle.nick(key,width,h,33 if h<160 else 47,CREAM,'c'))
         for i in range(12):
             x,y=34+397*(i%3),220+141*(i//3)
             k='kk.pick'+str(i)
-            g=self.cond(f'{choose} && {k} > 0 && {k} < 15')
+            g=self.cond(f'{choose} && {k} > 0 && {k} != 15')
             card(k,x,y,377,130,g,'kk.pf'+str(i))
             self.hit([x+4,y,369,130],pick(i+1),'Choose fighter',g)
             self.img([x+12,y+8,114,114],'',g,src_bind='kk.pf'+str(i))
@@ -434,7 +423,9 @@ class Screen:
         self.own(903,24,chrome.pill(312,82,False),'tree.view')
         self.img([912,26,294,78],'','tree.view',src_bind='kk.tUp')
         self.hit([903,24,312,82],touch(4),'Upgrades','tree.view')
-        self.txt(100,400,1040,86,'Skill tree unavailable for this fighter',36,GOLD,'c',self.cond('tree.valid == 0 && kk.tRoster == 0'))
+        none=self.cond('tree.valid == 0 && kk.tRoster == 0')
+        self.txt(100,360,1040,86,'This fighter’s skill tree is in the game menu',36,GOLD,'c',none)
+        self.shortcut(302,500,636,110,'Open Skill Tree in game',3,self.cond('tree.valid == 0 && kk.tRoster == 0 && @flag:fighter == 0'))
         self.own(0,829,Image.new('RGBA',(1240,107),'#301910'),blank)
         for x,state,title,w in [(44,3,'Learned',158),(298,5,'Equipped',175),(568,4,'Ready',135),(788,2,'Need orbs',186),(1066,1,'Locked',122)]:
             self.img([x-40,841,80,80],f'module:kk:tn:{state}:0:0',blank)

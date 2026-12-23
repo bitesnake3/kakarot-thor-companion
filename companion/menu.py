@@ -3,7 +3,7 @@ from PIL import Image,ImageDraw
 import battle, chrome
 from field import tex,text,msg
 
-from battle import PORTRAITS
+from battle import nick
 import math
 
 IDS=['live','items','team','character','story','community']
@@ -84,11 +84,8 @@ def build(idx,ws,asset,hit,go,action,calc):
     def choose(r,k,i,label):
         hit(r,action('pick.'+k+str(i),kind='flag',flag=k,value=i),label)
     def head(x,y,w=232):
-        for j,(stem,name) in enumerate(PORTRAITS,1):
-            sel=gate('fight.who',j)
-            txt(x-35,y+w+9,w+70,74,name,42,GOLD,'c',**sel)
         pic(x,y,w,w,'',src_bind='kk.face0')
-        txt(x-35,y+w+9,w+70,74,'Player',39,CREAM,'c',**gate('fight.who',0))
+        pic(x-35,y+w+9,w+70,74,'',src_bind=nick('fight.who',w+70,74,42,GOLD,'c'))
     pic(0,0,1240,936,tex('Skilltree_Bg',1240,936))
     # Wide enough for the curve to leave through the bottom edge (x 590), not a straight cut.
     band=Image.new('RGBA',(600,936))

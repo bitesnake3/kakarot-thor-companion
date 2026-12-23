@@ -176,13 +176,13 @@ struct OpenMenu {
         unsigned id=unsigned(roster[i]);
         if(!id)return i==count-1&&roster[i]==(U(1)<<40)&&goal>4&&original[goal-4]?15:0;
         if(roster[i]>>32||original[goal-4]==id)return 0;
-        if(goal==4&&id!=25&&id!=42&&id>10)return 0;
+        if(goal==4&&id!=25&&id!=42&&id>10&&id<100)return 0;
         // As a support the leader would leave his own slot empty, and the game then keeps its menu open.
         if(goal>4&&id==original[0])return 0;
-        return portrait(id);
+        return portrait(id)?portrait(id):id>=100?16:0;  // 16: from a story sold separately
     }
     int rowIndex(int visible)const{
-        for(int i=0;i<count;++i)if(option(i)>0&&option(i)<15&&visible--==0)return i;
+        for(int i=0;i<count;++i)if(option(i)>0&&option(i)!=15&&visible--==0)return i;
         return -1;
     }
     bool select(int cmd){
@@ -482,6 +482,11 @@ struct Instance {
     QuickPalette quick;
     std::map<game::U,game::U> passives;
     std::map<std::string,std::string> passiveTitles;
+    int64_t menuTop=0;int menuShown=0;
+    struct Fighter {game::U actor=0,save=0;unsigned type=0,at=0;int slot=-1;} fighter[3];
+    std::map<unsigned,std::string> typeCode;        // type number -> "001H", from fighters met so far
+    std::map<std::string,std::string> fighterName;  // "001H" -> "Goku"
+    std::map<game::U,std::string> skillRow;         // skill -> text row with the name, "-" without one
     game::U passiveRows=0;
     game::U formsBase=0;
     bool learnedForm=false;
@@ -649,11 +654,24 @@ int AreaFromPoints(const EdenDsmodHostApi* h) {
 
 // The map to show: the game's own minimap row when it belongs to the player's field area,
 // otherwise the field area's own map.
-int PickMap(const std::string& row, int area) {
+// A story sold separately can have its own picture for an area ("Area03_P_DLC5").
+int PickMap(const std::string& row, int area, int story) {
+    auto same = [](const std::string& a, const char* b) {
+        size_t i = 0;
+        for (; i < a.size() && b[i]; ++i)
+            if (std::tolower(uint8_t(a[i])) != std::tolower(uint8_t(b[i]))) return false;
+        return i == a.size() && !b[i];
+    };
+    char field[16];
+    std::snprintf(field, sizeof field, "Area%02d_P", area);
+    const std::string own = story > 0 ? "_DLC" + std::to_string(story) : "";
+    for (const auto& key : {row.empty() ? row : row + own, row, field + own, std::string(field)})
+        for (const auto& m : kMaps)
+            // The first 23 rows keep their exact spelling: Kame House stays on the map of its islands.
+            if (!key.empty() && m.field == area && (m.key < 23 ? key == m.row : same(key, m.row))) return int(&m - kMaps);
+    // The game keeps some pictures under the story's number only.
     for (const auto& m : kMaps)
-        if (!row.empty() && row == m.row && m.field == area) return int(&m - kMaps);
-    for (const auto& m : kMaps)
-        if (m.field == area && std::strncmp(m.row, "Area", 4) == 0) return int(&m - kMaps);
+        if (m.field == area && std::strncmp(m.row, field, 8) == 0) return int(&m - kMaps);
     return -1;
 }
 
@@ -705,9 +723,22 @@ void PressSample(Instance& s,const EdenDsmodHostApi* h){
 void Sample(void* p, const EdenDsmodHostApi* h) {
     auto* s = static_cast<Instance*>(p);
     s->points.Sample(h);  // before anything below asks get_i64 / get_f64 for a point
+    // Starting another story leaves the game with a main menu that was never shown. It is no open menu.
+    if(auto top=I(h,"pc.top");top>0){
+        if(top!=s->menuTop){s->menuTop=top;s->menuShown=0;}
+        if(s->menuShown<6)s->menuShown=I(h,"pc.topVis")==3?s->menuShown+1:0;
+        if(s->menuShown<6)PubI(h,"pc.top",0);
+    }else s->menuTop=0;
     struct Feedback { Instance* s;const EdenDsmodHostApi* h; ~Feedback(){PressSample(*s,h);} } feedback{s,h};
 #ifdef KK_PROBE
-    if (++s->probe_ticks % 30 == 0) probe::Run(h);
+    if (++s->probe_ticks % 30 == 0) {
+        std::ifstream ask("kk-has");
+        if(ask.good()&&s->opened){
+            std::ofstream out("kk-has.txt");std::string n;std::unique_lock<std::mutex> lock(s->mu);
+            while(ask>>n)out<<n<<' '<<s->lib.Has(n)<<' '<<s->lib.Text(n)<<'\n';
+        }
+        probe::Run(h);
+    }
 #endif
     // The game's map state: a slice of the object scan every tick, the lists every 6 ticks.
     const game::Mem mem{h, h->main_base};
@@ -804,7 +835,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     } else if (s->grace > 0 && s->area >= 0) {
         --s->grace; area = s->area; px = s->good_x; py = s->good_y; yaw = s->good_yaw;
     }
-    const int map = area >= 0 ? PickMap(s->map_row, area) : -1;
+    const int map = area >= 0 ? PickMap(s->map_row, area, s->story.story) : -1;
     if (area != s->area || map != s->map) {
         s->endHunt();s->tracked=kNone;s->sheet=0;s->key_open=false;s->isolate=0;s->unvisited=false;
         s->area = area;
@@ -961,6 +992,13 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     PubF(h,"kk.fy0",cy-half);PubF(h,"kk.fy1",cy+half);
     double span=r*std::pow(1.35,-s->scale);
     double mx=s->focusing?cx:px,my=s->focusing?cy:-py;if(s->focusing)span=half;
+    // The later stories' pictures end in a hard edge. Show little beyond it, but keep the player
+    // clear of the buttons at the bottom.
+    if(live&&!s->focusing&&kMaps[map].key>=23){
+        auto keep=[](double at,double lo,double hi){return lo>hi?(lo+hi)*.5:std::clamp(at,lo,hi);};
+        mx=keep(mx,kMaps[map].lx+span*1.3,kMaps[map].rx-span*1.3);
+        my=keep(my,-kMaps[map].ry+span*.72,-kMaps[map].ly-span*.9);
+    }
     PubF(h,"kk.vx0",mx-span);PubF(h,"kk.vx1",mx+span);
     PubF(h,"kk.vy0",my-span);PubF(h,"kk.vy1",my+span);
 
@@ -994,7 +1032,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         for (const auto& l : kLandmarks)
             if (l.area == area && std::hypot(l.x - x, l.y - y) < bd) { bd = std::hypot(l.x - x, l.y - y); best = l.name; }
         for (const auto& m : kMaps) {
-            if (m.field != area || std::strncmp(m.row, "area", 4) != 0) continue;
+            if (m.key >= 23 || m.field != area || std::strncmp(m.row, "area", 4) != 0) continue;
             const double d = std::hypot((m.lx + m.rx) / 2 - x, (m.ly + m.ry) / 2 - y);
             if (d < bd) { bd = d; best = m.name; }
         }

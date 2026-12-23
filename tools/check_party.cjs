@@ -4,7 +4,7 @@ const data=require('../companion/skilltree.json');
 const pages=Object.fromEntries(M.pages.map(p=>[p.id,p.widgets]));
 const code=s=>Buffer.from(s).readUInt32LE();
 const solo={'kk.tPick':0,'kk.tFit':0,'kk.tRoster':0,'kk.eOpen':0,'kk.eShow':0,'kk.ePick':0,'kk.canLearn':0,'kk.review':0,'kk.learnError':0,'kk.quick':0,'kk.learnedForm':0,'kk.lead':7,'kk.ally0':0,'kk.ally1':3,'fight.faceCode':code('Pcl0'),'fight.ally0':0,'fight.ally1':0,
- 'pc.s7.level':1,'pc.s0.level':48,'pc.s7.learned':3,'pc.field':1,'pc.top':0,
+ 'kk.lvLead':1,'kk.lvPick':1,'pc.field':1,'pc.top':0,
  'ue.world':1,'ue.pawn':2,'fight.hero':2,'fight.hp':5317,'fight.enemyVisibility':1,
  'fight.top':0,'fight.target':0,'fight.world':1,'fight.party':0,
  ...Object.fromEntries([0,1,2,3,4,5].map(i=>['menu.orb'+i,[33,100,6,2,0,0][i]]))};
@@ -34,7 +34,7 @@ for(const [actor,[nodes]] of data.trees.entries()){
  const rows=generated.filter(n=>n[0]===actor);
  assert.equal(rows.length,nodes.length);
  for(const [p,cells] of [...sections.values()].entries()){
-  const inputs={...solo,'kk.lead':actor,'kk.treeActor':actor,'kk.pages':sections.size,['pc.s'+actor+'.level']:50};
+  const inputs={...solo,'kk.lead':actor,'kk.treeActor':actor,'kk.pages':sections.size,'kk.lvPick':50};
   for(const cell of cells.keys())inputs['kk.node'+cell]=1;
   const state={flags:{...M.flags,treePick:p*100}};
   const v=view(inputs,state.flags);
@@ -72,8 +72,8 @@ for(const inputs of [solo,full,{...full,'fight.ally0':0}]){
   }
  }
 }
-assert.equal(view(full,{fighter:1})['pc.level'],48);
-assert.equal(view(solo,{fighter:1})['pc.level'],1);
+assert.equal(view(full,{fighter:1})['pc.choice'],1);
+assert.equal(view(solo,{fighter:1})['pc.choice'],0);
 const combat=view({...solo,'pc.top':1,'pc.topVis':1,'fight.hero':2,'fight.enemyVisibility':3,'fight.enemyMax':1700,'fight.target':3},{slotPick:1});
 assert.equal(combat['fight.active'],1);
 assert.equal(combat['pc.pad'],0);
@@ -102,7 +102,7 @@ console.log('Verified field editing controls, cancel / confirm, empty transforma
 const data21={...solo,'pc.top':23,'pc.topVis':1,'kk.nativeItems':0,'kk.nativeTree':0,'kk.edit.party':0,
  'kk.passEdit':1,'kk.quick':0,'kk.quickConfirm':0,'kk.quickMore':0,'kk.quickRemove':1};
 for(const level of [1,29,30,60,70,300]){
- const inp={...data21,'pc.top':0,'pc.s7.level':level};
+ const inp={...data21,'pc.top':0,'kk.lvPick':level};
  assert.equal(buttons('know',view(inp)).filter(x=>x.startsWith('pc.knowPick')).length,Math.max(3,Math.min(8,Math.floor(level/10)+1)));
  const on=buttons('know',view({...inp,...quick,'kk.quickConfirm':1},{knowPick:1}));
  assert.ok(on.includes('quick9')&&on.includes('quick8')&&!on.includes('quick7'));

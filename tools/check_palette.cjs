@@ -8,9 +8,10 @@ for(const [page,widgets] of Object.entries(pages)){
  for(const w of widgets)if(w.on_tap)assert.notEqual(M.actions[w.on_tap.replace('{i}','0')].kind,'button',page+' '+w.on_tap);
 }
 assert.ok(!pages.controls&&!pages.upgrade&&!pages.recovery);
-assert(!pages.tree.some(w=>M.actions[w.on_tap]?.flag==='cmd.open'));
+// Only for a fighter whose tree is not drawn here (stories sold separately).
+assert.equal(pages.tree.filter(w=>M.actions[w.on_tap]?.flag==='cmd.open').length,1);
 const field={'bag.count':2,'bag.heal':0,'kk.returning':0,'kk.partyBusy':0,'kk.picking':0,'kk.healNotice':0,'kk.healPick':0,'kk.healError':0,'kk.canLearn':0,'kk.review':0,'kk.learnError':0,'ue.world':1,'ue.pawn':2,'pc.field':1,'pc.top':0,'kk.ready':1,'fight.enemyVisibility':1,'fight.count':0,
- 'fight.hero':2,'fight.world':1,'fight.hp':30,'kk.lead':0,'pc.s0.level':300,'kk.treeActor':0,'kk.pages':1};
+ 'fight.hero':2,'fight.world':1,'fight.hp':30,'kk.lead':0,'kk.lvPick':300,'kk.lvLead':300,'kk.treeActor':0,'kk.pages':1};
 for(const [i,page] of ['items','lineup'].entries()){
  const a=pages[page].find(w=>w.on_tap&&M.actions[w.on_tap].flag==='cmd.open'&&M.actions[w.on_tap].value<4000);
  const cmd=M.actions[a.on_tap].value;

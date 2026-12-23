@@ -103,7 +103,7 @@ void RosterFaces(Instance& s,const game::Mem& m,const OpenMenu& r){
         if(game::Mem::Heap(rows)&&n>0&&n<=int(table.size())&&h->read_memory(h->userdata,rows,table.data(),size_t(n)*sizeof(Entry))){
             for(int i=0;i<n;++i){
                 auto& e=table[size_t(i)];
-                if(!e.id||e.id>200||s.rosterFace.count(e.id)||!game::Mem::Heap(e.texture))continue;
+                if(!e.id||e.id>400||s.rosterFace.count(e.id)||!game::Mem::Heap(e.texture))continue;
                 auto t=m.ObjName(e.texture);
                 if(t.size()!=14||t.compare(0,3,"Ev_")||t[8]!='_'||t[11]!='_')continue;
                 t="D_"+t.substr(3);
@@ -133,7 +133,13 @@ std::string Grouped(uint64_t n){
 void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int ally0,int ally1){
     using U=game::U;
     const auto* h=m.h;
-    if(!game::Mem::Heap(save))return;
+    {
+        const bool ok=game::Mem::Heap(save);
+        auto field=[&](int slot,unsigned off){return ok&&slot>=0?int64_t(m.D(save+0x100+U(slot)*0x300+off)):0;};
+        PubI(h,"kk.lvLead",field(lead,0x2c0));PubI(h,"kk.lvPick",field(chosen,0x2c0));
+        PubI(h,"kk.hpAlly0",field(ally0,0x2d0));PubI(h,"kk.hpAlly1",field(ally1,0x2d0));
+        if(!ok)return;
+    }
     auto rec=[&](int slot){return save+0x100+U(slot)*0x300;};
     auto put=[&](const std::string& k,int w,int ht,int px,char align,const char* col,const std::string& v){PubT(h,"kk.n."+k,Text(w,ht,px,align,col,"-",v));};
     auto level=[&](int slot){unsigned v=slot<0?0:m.D(rec(slot)+0x2c0);return v>0&&v<1000?"Lv. "+std::to_string(v):std::string{};};
@@ -203,7 +209,7 @@ bool PaletteSample(Instance& inst, const game::Mem& m) {
     };
     uint8_t partyVis=0;
     const auto party=state.party.ptr;
-    const bool partyOpen=menu && state.Alive(m,state.party) && m.ObjName(m.P(party+16))=="Start_Party_C" &&
+    const bool partyOpen=menu && state.Alive(m,state.party) && game::State::PartyName(m.ObjName(m.P(party+16))) &&
         m.P(party+32)==m.P(game::U(top)+32) && m.Read(party+0xc3,partyVis) && partyVis==3 && attached(party);
     PubI(h,"kk.edit.party",partyOpen);
     if (partyOpen) inst.menuSearch=0;
@@ -246,6 +252,7 @@ static constexpr const char* transformations[] = {
 #undef MOVE
 };
 
+#include "kk_fighters.inc"
 #include "kk_quick.inc"
 #include "kk_equip.inc"
 #include "kk_touch_tree.inc"
@@ -369,20 +376,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     }
     PubI(h,"kk.targetPulse",s.targetPulse>0);
     PubI(h,"kk.damage",int64_t(s.hpTrail));
-    auto actorSlot=[&](const char* key){
-        auto actor=game::U(I(h,key));
-        if(!game::Mem::Heap(records)||!game::Mem::Heap(actor)) return -1;
-        switch (m.D(actor+0x658)) {
-            case 1: case 2: return 0;
-            case 3: case 4: case 5: case 6: case 7: return 1;
-            case 8: case 9: case 10: return 2;
-            case 21:return 3; case 22:return 4; case 23:return 5; case 24:return 6;
-            case 25:return 7; case 42:return 8; case 43:return 9; case 47:return 10; case 52:return 11;
-        }
-        // Fused fighters have records of their own: Gotenks (cpl042, cpl042B) and Vegito (cpl043).
-        auto fused=m.ObjName(m.P(actor+16));
-        return fused.rfind("AT_Character_cpl042",0)==0?12:fused.rfind("AT_Character_cpl043",0)==0?13:-1;
-    };
+    auto actorSlot=[&](const char* key){return FighterSlot(s,m,records,!std::strcmp(key,"fight.hero")?0:!std::strcmp(key,"fight.ally0")?1:2);};
     auto read=[&](int index,unsigned offset,bool form) {
         if(index<0) return 0;
         game::U pair=0;
@@ -391,22 +385,34 @@ void Loadout(const game::Mem& m, Instance& s) {
         std::string id=m.Name(uint32_t(pair));
         if(pair>>32) id+="_"+std::to_string((pair>>32)-1);
         int i=2;
-        if(form){for(auto key:transformations){if(id==key)return i; ++i;}}
-        else {for(auto key:attacks){if(id==key)return i; ++i;}}
+        if(form){for(auto key:transformations){if(id==key)return i; ++i;}return i;}  // i: a form without a number here
+        for(auto key:attacks){if(id==key)return i; ++i;}
         return 0;
     };
+    // What a slot holds: a word of ours, or the game's text row with the name.
+    struct Label{std::string word,row;bool empty=false;};
+    auto describe=[&](int index,unsigned offset,bool form)->Label{
+        game::U pair=0;
+        if(index<0||!m.Read(records+0x100+index*0x300+offset,pair))return {form?"Transformation":"Unknown skill",""};
+        if(!pair)return {"Empty","",true};
+        std::string id=m.Name(uint32_t(pair));
+        if(pair>>32) id+="_"+std::to_string((pair>>32)-1);
+        if(id=="C001A_S_SKL019")return {"Transcendent Kamehameha",""};
+        if(id=="C002A_S_SKL002_LB")return {"Ultimate Rapid-Fire Ki Wave",""};
+        if(id=="C028A_S_SKL006_LB")return {"Limit Breaker Masenko",""};
+        if(id=="C001A_S_SKL018")return {"Potara",""};
+        const int number=read(index,offset,form);
+        if(form?number<int(std::size(transformations))+2:number>1)return {"",SkillRow(id)};
+        auto row=LiveSkillRow(s,m,pair);
+        if(row.size()>1)return {"",row};
+        return {form?"Transformation":"Unknown skill",""};
+    };
+    auto draw=[&](const Label& l,int w,int height,int px,const char* fill,const char* fx){
+        return l.row.empty()?Text(w,height,px,'l',l.empty&&!std::strcmp(fill,"FFF9ED")?"CFAF97":fill,fx,l.word):Msg(w,height,px,'l',fill,fx,l.row);
+    };
     // Render only equipped labels. Each layout has its own canvas size.
-    auto publish=[&](std::string key,int idx,int w,int height,int px,const std::string& fusion="") {
-        std::string label, id=idx>=2 ? attacks[idx-2] : "";
-        if(!idx&&fusion.rfind("C04",0)==0)id=fusion;
-        if(idx==1) label="Empty";
-        else if(id.empty()) label="Unknown skill";
-        else if(id=="C001A_S_SKL019") label="Transcendent Kamehameha";
-        else if(id=="C002A_S_SKL002_LB") label="Ultimate Rapid-Fire Ki Wave";
-        else if(id=="C028A_S_SKL006_LB") label="Limit Breaker Masenko";
-        PubT(h,"kk.move"+key+std::to_string(height),label.empty()
-            ? Msg(w,height,px,'l',"FFF9ED","s190900",SkillRow(id))
-            : Text(w,height,px,'l',idx==1?"CFAF97":"FFF9ED","s190900",label));
+    auto publish=[&](std::string key,const Label& l,int w,int height,int px) {
+        PubT(h,"kk.move"+key+std::to_string(height),draw(l,w,height,px,"FFF9ED","s190900"));
     };
     int lead=actorSlot("fight.hero");
     PubI(h,"kk.lead",lead);
@@ -447,12 +453,10 @@ void Loadout(const game::Mem& m, Instance& s) {
         std::string k(1,"AXYB"[j]);
         int idx=read(lead,8*j,false);
         PubI(h,"kk.skill"+k,idx);
-        // The moves of Gotenks and Vegito are not in the list the loadouts are numbered by.
-        game::U own=lead>=12&&!idx?m.P(records+0x100+lead*0x300+8*j):0;
-        std::string fusion=own?m.Name(uint32_t(own)):"";
-        for(int ht:{89,134,205,312}) publish(k,idx,436,ht,32,fusion);
-        for(int ht:{124,197,388}) publish(k,idx,382,ht,36,fusion);
-        publish(k,idx,844,241,52,fusion);
+        const auto move=describe(lead,8*j,false);
+        for(int ht:{89,134,205,312}) publish(k,move,436,ht,32);
+        for(int ht:{124,197,388}) publish(k,move,382,ht,36);
+        publish(k,move,844,241,52);
         int form=read(lead,0x150+8*j,true);
         PubI(h,"kk.form"+k,form);
         auto pair=form>=2?m.P(records+0x100+lead*0x300+0x150+8*j):0;
@@ -468,7 +472,9 @@ void Loadout(const game::Mem& m, Instance& s) {
                 break;
             }
         }
-        std::string id=form>=2?transformations[form-2]:"";
+        std::string id=form>=2&&form<int(std::size(transformations))+2?transformations[form-2]:"";
+        const auto named=describe(lead,0x150+8*j,true);
+        for(int height:{89,144})PubT(h,"kk.slotForm"+k+std::to_string(height),draw(named,436,height,33,"301910","-"));
         if(!revert){
             if(id=="C001A_S_SKL005")blocked|=hp<=1;
             else if(id!="C011A_S_SKL005" && id!="C001A_S_SKL018")blocked|=!(ki>0);
@@ -483,9 +489,8 @@ void Loadout(const game::Mem& m, Instance& s) {
         for(int height:{97,204,133,276}){
             auto color=blocked?"CEC8C2":"301910";
             PubT(h,"kk.formLabel"+k+std::to_string(height),!pair?"":
-                id=="C001A_S_SKL018"?Text(416,height,34,'l',color,"-","Potara"):
-                revert?Text(416,height,34,'l',color,"-","Revert to base"):
-                Msg(416,height,34,'l',color,"-",SkillRow(id)));
+                revert&&id!="C001A_S_SKL018"?Text(416,height,34,'l',color,"-","Revert to base"):
+                draw(named,416,height,34,color,"-"));
         }
     }
     for(int i=0;i<2;++i){
@@ -503,9 +508,19 @@ void Loadout(const game::Mem& m, Instance& s) {
             std::string key=std::string("R")+"XYAB"[2*i+j];
             int idx=read(ally,0xe0+8*j,false);
             PubI(h,"kk.skill"+key,idx);
-            publish(key,idx,324,99,32);
-            publish(key,idx,298,126,36);
-            publish(key,idx,298,80,32);
+            const auto move=describe(ally,0xe0+8*j,false);
+            publish(key,move,324,99,32);
+            publish(key,move,298,126,36);
+            publish(key,move,298,80,32);
         }
     }
+    // The slot opened on the Party tab: 1-4 attacks, 5-8 transformations (X Y A B), 9-12 assists.
+    const int open=int(I(h,"@flag:slotPick"));
+    if(open>=1&&open<=12){
+        constexpr int order[]={1,2,0,3};
+        const int i=(open-1)%4;
+        const auto now=open<=8?describe(lead,(open>4?0x150:0)+8*order[i],open>4):describe(actorSlot(i<2?"fight.ally0":"fight.ally1"),0xe0+8*(i%2),false);
+        PubT(h,"kk.slotNow",draw(now,1090,110,open>4&&open<9?40:42,"FFF9ED","s190900"));
+    }
+    Nicks(s,m);
 }
