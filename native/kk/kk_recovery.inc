@@ -1,7 +1,14 @@
 // Field recovery, v1.70. The active status points to its backing character
 // record. Only proceed if the character, exact HP and field gauge agree.
-bool RecoveryState(const Mem& m,U save,int actor,Recovery::Snapshot& q){
-    if(actor<0||actor>=12||!FieldReady(m,save)||m.ObjName(m.P(save+16))!="ATSaveGame")return false;
+// The Use button on the Items tab: 1-3 a fixed amount, 4-6 a share of the maximum, 0 for the rest.
+// Bag slots 1-6 are the usual ones, 23-28 those of the 23rd tournament, 29-34 and 41-46 DAIMA's bugs.
+int HealButton(int slot){
+    for(int first:{1,23,29,41})if(slot>=first&&slot<first+6)return slot-first+1;
+    return 0;
+}
+bool RecoveryState(const Mem& m,U save,int actor,int purse,int slot,Recovery::Snapshot& q){
+    // Fighters of a story sold separately use that story's bag, all others the main one.
+    if(actor<0||actor>=40||(actor<12)!=(purse==0)||!FieldReady(m,save)||m.ObjName(m.P(save+16))!="ATSaveGame")return false;
     q.world=I(m.h,"ue.world");q.pawn=I(m.h,"ue.pawn");q.save=save;
     U component=m.P(q.pawn+0x7e8),base=save+0x100+actor*0x300;
     if(!Mem::Heap(component)||m.P(component+0xb8)!=q.pawn||m.P(component+0xc0)!=q.world||
@@ -26,24 +33,23 @@ bool RecoveryState(const Mem& m,U save,int actor,Recovery::Snapshot& q){
     if(leader==unsigned(boards[6].leader))
         q.bonus=level>=300?100:level>=127?20:level>=37?15:10;
     else if(leader||level)return false;
-    for(int i=0;i<6;++i)
-        if(!m.Read(save+0x1bcec+i*12,q.counts[i])||q.counts[i]>999)return false;
-    return true;
+    q.purse=purse;q.slot=slot;q.count=0;
+    return !HealButton(slot)||(m.Read(BagAt(save,purse)+12*slot,q.count)&&q.count<=999);
 }
-unsigned RestoreAmount(const Recovery::Snapshot& q,int i){
-    constexpr unsigned amounts[]={10000,50000,200000,10,20,30};
-    const U base=i<3?amounts[i]*100ULL:U(q.maximum)*amounts[i];
-    return std::min(q.maximum-q.hp,unsigned(base*(100+q.bonus)/10000));
+unsigned RestoreAmount(const Recovery::Snapshot& q){
+    U base=0;
+    if(HealButton(q.slot))for(auto& a:healRows)if(a.slot==q.slot)base=a.flat?a.flat*100ULL:U(q.maximum)*unsigned(a.percent);
+    return std::min(q.maximum-q.hp,unsigned(std::min<U>(base*(100+q.bonus)/10000,q.maximum)));
 }
-bool ApplyRecovery(Instance& s,const Mem& m,int actor,int i,const Recovery::Snapshot& q){
+bool ApplyRecovery(Instance& s,const Mem& m,int actor,const Recovery::Snapshot& q){
     Recovery::Snapshot now;
-    if(!RecoveryState(m,q.save,actor,now)||!(now==q)||!q.counts[i])return false;
-    unsigned next=q.hp+RestoreAmount(q,i);
+    if(!RecoveryState(m,q.save,actor,q.purse,q.slot,now)||!(now==q)||!q.count||!HealButton(q.slot))return false;
+    unsigned next=q.hp+RestoreAmount(q);
     if(next<=q.hp)return false;
     auto h=m.h;
     auto bits=[](float value){unsigned x;std::memcpy(&x,&value,4);return x;};
     struct Word { U addr;unsigned oldValue,newValue; };
-    Word words[]={{q.save+0x1bcec+12*i,q.counts[i],q.counts[i]-1},
+    Word words[]={{BagAt(q.save,q.purse)+12*q.slot,q.count,q.count-1},
                   {q.life,q.hp,next},{q.display,bits(float(q.hp)),bits(float(next))}};
     auto same=[&](){return FieldReady(m,q.save)&&U(I(h,"ue.pawn"))==q.pawn&&m.P(q.status+0x388)==q.life-0x2d0;};
     auto check=[&](U addr,unsigned expected){unsigned v;return m.Read(addr,v)&&v==expected;};
@@ -99,7 +105,8 @@ void Inventory(Instance& s,const Mem& m,U save){
             }
         }
         s.bagNumbers["bag.count"]=count;
-        s.bagNumbers["bag.heal"]=chosen&&!group&&chosen->slot<=6?chosen->slot:0;
+        s.recovery.slot=chosen&&!group?chosen->slot:0;
+        s.bagNumbers["bag.heal"]=HealButton(s.recovery.slot);
         if(chosen){
             s.bagPick=chosen->id;
             string row="Item_"+to_string(chosen->id);
@@ -125,17 +132,16 @@ void RecoveryAction(Instance& s,const Mem& m,U save,int actor){
     bool here=page&&!std::strcmp(page,"items");
     if(!here){r.selected=r.notice=0;r.quote={};return;}
     Recovery::Snapshot fresh;
-    bool live=!r.blocked&&!I(h,"@flag:cmd.open")&&RecoveryState(m,save,actor,fresh);
+    bool live=!r.blocked&&!I(h,"@flag:cmd.open")&&RecoveryState(m,save,actor,Purse(s.story.story),r.slot,fresh);
     int pick=live?s.bagNumbers["bag.heal"]:0;
-    if(pick<1||pick>6||!fresh.counts[pick-1])pick=0;
+    if(pick<1||pick>6||!fresh.count)pick=0;
     if(!live||pick!=r.selected)r.notice=0;
-    if(pick&&cmd==pick&&r.selected==pick&&!r.notice&&fresh==r.quote&&RestoreAmount(fresh,pick-1)){
-        int i=pick-1;
-        unsigned amount=RestoreAmount(fresh,i);
-        if(ApplyRecovery(s,m,actor,i,fresh)){
+    if(pick&&cmd==pick&&r.selected==pick&&!r.notice&&fresh==r.quote&&RestoreAmount(fresh)){
+        unsigned amount=RestoreAmount(fresh);
+        if(ApplyRecovery(s,m,actor,fresh)){
             r.notice=52;
             r.feedback=Text(660,60,33,'c',"B5F46B","-","Recovered "+HpNumber(amount)+" HP");
-            live=RecoveryState(m,save,actor,fresh);
+            live=RecoveryState(m,save,actor,fresh.purse,fresh.slot,fresh);
         }else live=false;
     }
     r.selected=live?pick:0;
@@ -153,7 +159,7 @@ void RecoveryAction(Instance& s,const Mem& m,U save,int actor){
             "Adventure bonus   +"+to_string(fresh.bonus)+"%":"Instant recovery"));
     }
     if(r.selected){
-        const unsigned amount=RestoreAmount(fresh,r.selected-1);
+        const unsigned amount=RestoreAmount(fresh);
         PubT(h,"kk.healPreview",Text(380,49,29,'l',"B5F46B","-","+"+HpNumber(amount)+" HP"));
         PubT(h,"kk.healAfter",Text(550,50,29,'l',"FFF2CD","-","After use   "+HpNumber(fresh.hp+amount)+" HP"));
     }

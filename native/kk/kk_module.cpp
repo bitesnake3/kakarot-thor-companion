@@ -443,14 +443,14 @@ struct Recovery {
     struct Snapshot {
         U world=0,pawn=0,save=0,life=0,display=0,status=0;
         unsigned hp=0,maximum=0,bonus=0;
-        std::array<unsigned,6> counts{};
+        int purse=0,slot=0;unsigned count=0;  // whose bag, which item in it, how many
         bool operator==(const Snapshot& o)const{
             return world==o.world&&pawn==o.pawn&&save==o.save&&life==o.life&&display==o.display&&
-                status==o.status&&hp==o.hp&&maximum==o.maximum&&bonus==o.bonus&&counts==o.counts;
+                status==o.status&&hp==o.hp&&maximum==o.maximum&&bonus==o.bonus&&purse==o.purse&&slot==o.slot&&count==o.count;
         }
     } quote;
 
-    int command=0,selected=0,notice=0;
+    int command=0,selected=0,notice=0,slot=0;
     std::string feedback;
     bool blocked=false;
 };

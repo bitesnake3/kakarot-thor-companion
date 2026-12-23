@@ -16,7 +16,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 Signs tell you when something is waiting: a blue dot for side quests here or in another area, and a red number for skills you can afford.
 
-Moves and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, moves, items, Z Orbs and Skill Trees here too. Their loadouts and healing outside a fight stay in the game’s menus, and so do the trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew). Until a save has loaded, one waiting screen is shown.
+Moves and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, moves, items, Z Orbs and Skill Trees here too. Loadouts are not available for them, and the trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, one waiting screen is shown.
 
 ## Screenshots
 
@@ -41,7 +41,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.32.9 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.32.7.
+Version 1.33.0 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.32.7.
 
 ## Install
 
