@@ -40,7 +40,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.39.1 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.37.0.
+Version 1.39.2 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.37.0.
 
 ## Install
 

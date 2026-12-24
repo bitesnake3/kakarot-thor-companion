@@ -9,6 +9,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kk_assets.h"
 
+#include <memory>
 #include <algorithm>
 #include <chrono>
 #include <array>
@@ -31,7 +32,7 @@
 
 namespace {
 
-constexpr char kBuild[] = "E99DFFA39354B606";
+constexpr char kBuild[] = "E99DFFA39354B6068F8E7C984C77BC8400000000000000000000000000000000";
 constexpr uint64_t kTitle = 0x010051C0134F8000ull;
 
 void Log(const EdenDsmodHostApi* host, uint32_t level, const std::string& msg) {
@@ -528,6 +529,7 @@ struct Instance {
     } bagEdit;
     Shortcuts shortcuts;
     bool fastOpen=false;game::U fastWorld=0;
+    int idle=0,rest=0,faults=0;   // ticks without Sample, ticks to wait after an error
     int bagGroup=-1,bagPick=0;
     bool bagDirty=true;
     std::map<std::string,std::string> questText;   // list on the Story page, published only there
@@ -666,30 +668,39 @@ struct Instance {
 #endif
 
 EdenDsmodBool SupportsBuild(const char* build) {
-    return build && std::strncmp(build, kBuild, 16) == 0 ? EDEN_DSMOD_TRUE : EDEN_DSMOD_FALSE;
+    const size_t n = build ? std::strlen(build) : 0;
+    return n >= 32 && n < sizeof kBuild && std::strncmp(build, kBuild, n) == 0 ? EDEN_DSMOD_TRUE : EDEN_DSMOD_FALSE;
 }
 
 void* Create(const EdenDsmodHostApi* host, const char*) {
-    if (!host) return nullptr;
-    auto* inst = new Instance;
-    inst->CopyHost(host);
-    inst->sampleHost=inst->host;
-    Log(host, EDEN_DSMOD_LOG_INFO, "module ready");
-    return inst;
+    if (!host || host->abi_version != EDEN_DSMOD_MODULE_ABI_VERSION || host->abi_hash != EDEN_DSMOD_MODULE_ABI_HASH) return nullptr;
+    try {
+        auto inst = std::make_unique<Instance>();
+        inst->CopyHost(host);
+        inst->sampleHost=inst->host;
+        Log(host, EDEN_DSMOD_LOG_INFO, "module ready");
+        return inst.release();
+    } catch (...) {
+        return nullptr;
+    }
 }
 
+// Everything of the game's own screen that the companion hides comes back: at the end, after an error
+// in here, and while the second screen is gone (Sample does not run then, Tick does).
+void Uncover(Instance& s){
+    const game::Mem mem{&s.sampleHost,s.sampleHost.main_base};
+    if(s.radar.slate)s.radar.Update(s.game,mem,false);
+    if(s.questHud.slate)s.questHud.Update(s.game,mem,false);
+    s.veil.Off(mem);
+    if(s.worldCanvas.slate)s.worldCanvas.set(mem,s.game);
+    if(s.titleCanvas.slate)s.titleCanvas.set(mem,s.game);
+    if(s.hintsCanvas.slate)s.hintsCanvas.set(mem,s.game);
+    if(s.areaCanvas.slate)s.areaCanvas.set(mem,s.game);
+}
 void Destroy(void* p) {
     auto* s=static_cast<Instance*>(p);
-    if(s&&s->radar.slate)s->radar.Update(s->game,{&s->sampleHost,s->sampleHost.main_base},false);
-    if(s&&s->questHud.slate)s->questHud.Update(s->game,{&s->sampleHost,s->sampleHost.main_base},false);
-    if(s){
-        const game::Mem mem{&s->sampleHost,s->sampleHost.main_base};
-        s->veil.Off(mem);
-        if(s->worldCanvas.slate)s->worldCanvas.set(mem,s->game);
-        if(s->titleCanvas.slate)s->titleCanvas.set(mem,s->game);
-        if(s->hintsCanvas.slate)s->hintsCanvas.set(mem,s->game);
-        if(s->areaCanvas.slate)s->areaCanvas.set(mem,s->game);
-    }
+    if(!s)return;
+    try{Uncover(*s);}catch(...){}
     delete s;
 }
 
@@ -1416,7 +1427,31 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
 
 }
 
-void Tick(void*, const EdenDsmodHostApi*) {}
+// The ABI is C: nothing may be thrown out of a callback. After an error the game's screen is put back,
+// and the next try waits a second.
+void SampleSafe(void* p, const EdenDsmodHostApi* h) {
+    auto* s = static_cast<Instance*>(p);
+    s->idle = 0;
+    if (s->rest > 0) { --s->rest; return; }
+    try {
+#ifdef KK_PROBE
+        if (std::ifstream("kk-gone").good()) { s->idle = 1000; return; }   // test only: no second screen
+#endif
+        Sample(p, h);
+#ifdef KK_PROBE
+        if (std::ifstream("kk-throw").good()) throw 1;                     // test only
+#endif
+    } catch (...) {
+        s->rest = 60;
+        if (!s->faults++) Log(h, EDEN_DSMOD_LOG_ERROR, "error while reading the game, trying again");
+        try { Uncover(*s); } catch (...) {}
+    }
+}
+void Tick(void* p, const EdenDsmodHostApi*) {
+    auto* s = static_cast<Instance*>(p);
+    if (++s->idle < 30) return;
+    try { Uncover(*s); } catch (...) {}
+}
 
 void Configure(void*, const EdenDsmodHostExtensions*) {}
 
@@ -1647,6 +1682,13 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
     return EDEN_DSMOD_TRUE;
 }
 
+EdenDsmodBool OnActionSafe(void* p, const char* action, int64_t arg) {
+    try { return OnAction(p, action, arg); } catch (...) { return EDEN_DSMOD_FALSE; }
+}
+EdenDsmodBool LoadImageSafe(void* p, const EdenDsmodHostApi* host, const char* key, void* receiver, EdenDsmodImageSink sink) {
+    try { return LoadImage(p, host, key, receiver, sink); } catch (...) { return EDEN_DSMOD_FALSE; }
+}
+
 const EdenDsmodModuleApi kApi = {
     EDEN_DSMOD_MODULE_ABI_VERSION,
     sizeof(EdenDsmodModuleApi),
@@ -1658,7 +1700,7 @@ const EdenDsmodModuleApi kApi = {
     SupportsBuild,
     Create,
     Destroy,
-    Sample,
+    SampleSafe,
     Tick,
 };
 
@@ -1667,8 +1709,8 @@ const EdenDsmodModuleExtensions kExt = {
     sizeof(EdenDsmodModuleExtensions),
     EDEN_DSMOD_EXT_HASH,
     Configure,
-    OnAction,
-    LoadImage,
+    OnActionSafe,
+    LoadImageSafe,
 };
 
 }  // namespace
