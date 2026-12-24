@@ -30,7 +30,7 @@ The companion alone:
 <tr><td align="center"><img src="screenshots/items.jpg" width="260" alt="Items"><br>Items</td><td align="center"><img src="screenshots/shortcuts.jpg" width="260" alt="Battle shortcuts"><br>Battle shortcuts</td><td align="center"><img src="screenshots/attacks.jpg" width="260" alt="Attacks"><br>Attacks</td></tr>
 <tr><td align="center"><img src="screenshots/know-how.jpg" width="260" alt="Know-How"><br>Know-How</td><td align="center"><img src="screenshots/skill-tree.jpg" width="260" alt="Skill Tree"><br>Skill Tree</td><td align="center"><img src="screenshots/skill-learn.jpg" width="260" alt="Learning a skill"><br>Learning a skill</td></tr>
 <tr><td align="center"><img src="screenshots/story.jpg" width="260" alt="A side quest"><br>A side quest</td><td align="center"><img src="screenshots/story-done.jpg" width="260" alt="Finished stories"><br>Finished stories</td><td align="center"><img src="screenshots/community.jpg" width="260" alt="Community"><br>Community</td></tr>
-<tr><td align="center"><img src="screenshots/battle-supports.jpg" width="260" alt="Supports in a fight"><br>Supports in a fight</td><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td><td align="center"><img src="screenshots/fast-travel.jpg" width="260" alt="Fast Travel in DAIMA"><br>Fast Travel in DAIMA</td></tr>
+<tr><td align="center"><img src="screenshots/battle-vegito.jpg" width="260" alt="Fighting as Vegito"><br>Fighting as Vegito</td><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td><td align="center"><img src="screenshots/fast-travel.jpg" width="260" alt="Fast Travel in DAIMA"><br>Fast Travel in DAIMA</td></tr>
 </table>
 
 ## Requirements
