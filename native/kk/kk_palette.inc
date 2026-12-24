@@ -170,7 +170,6 @@ void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int
     }
     auto rec=[&](int slot){return save+0x100+U(slot)*0x300;};
     auto put=[&](const std::string& k,int w,int ht,int px,char align,const char* col,const std::string& v){PubT(h,"kk.n."+k,Text(w,ht,px,align,col,"-",v));};
-    auto level=[&](int slot){unsigned v=slot<0?0:m.D(rec(slot)+0x2c0);return v>0&&v<1000?"Lv. "+std::to_string(v):std::string{};};
     PubT(h,"kk.n.lv",Text(230,46,29,'l',"3F1505","-",chosen>=0&&m.D(rec(chosen)+0x2c0)>0&&m.D(rec(chosen)+0x2c0)<1000?"Level "+std::to_string(m.D(rec(chosen)+0x2c0)):""));
     // HP of each fighter in the field from its own status: +0x28 maximum, +0x38c current.
     auto life=[&](int who,double& now,double& top){
@@ -503,6 +502,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     auto publish=[&](const std::string& key,const Label& l,int w,int height,int px,char align='l') {
         PubT(h,"kk."+key,l.row.empty()?Text(w,height,px,align,l.empty?"CFAF97":"FFF9EA","o1d0b04",l.word):Msg(w,height,px,align,"FFF9EA","o1d0b04",l.row));
     };
+    LAP("L items");
     int lead=actorSlot("fight.hero");
     PubI(h,"kk.lead",lead);
     auto hero=game::U(I(h,"fight.hero"));
@@ -525,34 +525,48 @@ void Loadout(const game::Mem& m, Instance& s) {
         for(int i=0;i<4;++i){shown[i]=m.P(command.ptr+0xa44+i*0x28);any|=shown[i]!=0&&!SkillId(s,m,shown[i]).empty();}
         if(any){held[1]=shown[0];held[2]=shown[1];held[0]=shown[2];held[3]=shown[3];}
     }
+    LAP("L recap");
     progress::Costs(s,m,held);
     QuickEdit(s,m,records,lead,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
+    LAP("L costs+quick");
     int chosenFighter=Chosen(h);
     const int treeActor=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead;
     touch::update(s,m,records,treeActor,chosenFighter);
+    LAP("L touch");
     if(s.room.failed)--s.room.failed;
     Faces(s,m,chosenFighter);
+    LAP("L faces");
     Numbers(s,m,records,lead,treeActor,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
-    if(s.ticks%10==0||s.community.dirty){
+    LAP("L numbers");
+    // The Map and the battle page show little of this: read it less often there, and at once on a new page.
+    const char* shownPage=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
+    const std::string pageNow=shownPage?shownPage:"";
+    if(s.ticks%(pageNow=="live"||pageNow=="fight"?30:10)==0||pageNow!=s.progressPage||s.community.dirty){
+        s.progressPage=pageNow;
         s.community.dirty=false;
         int who=Chosen(h);
         progress::ReadProgress(s,m,records,who==1?actorSlot("fight.ally0"):who==2?actorSlot("fight.ally1"):lead);
     }
+    LAP("L progress");
     progress::Inventory(s,m,records);
     {
         const bool other=(chosenFighter==1||chosenFighter==2)&&treeActor>=0;
         progress::RecoveryAction(s,m,records,other?treeActor:lead,other?chosenFighter:0);
     }
     progress::SkillAction(s,m,records,chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead);
+    LAP("L inv+rec");
     EquipTree(s,m,records,chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead,chosenFighter);
     touch::publish(s,m,records,treeActor,chosenFighter);
+    LAP("L equip+touch");
     SkillAlert(s,m,records,lead);
+    LAP("L alert");
     for(auto& kv:s.progressText)PubT(h,kv.first,kv.second);
     if(auto p=h->get_text?h->get_text(h->userdata,"__page"):nullptr;p&&!std::strcmp(p,"story")){
         for(auto& kv:s.questText)PubT(h,kv.first,kv.second);
         for(auto& kv:s.questNumbers)PubI(h,kv.first,kv.second);
     }
     for(auto& kv:s.progressInts)PubI(h,kv.first,kv.second);
+    LAP("L publish");
     for(int j=0;j<4;++j){
         std::string k(1,"AXYB"[j]);
         const bool known=lead>=0||held[j];
@@ -604,10 +618,11 @@ void Loadout(const game::Mem& m, Instance& s) {
         for(auto [size,w,height,px]:{std::tuple{'S',440,60,32},std::tuple{'L',400,80,37}}){
             auto color=blocked?"D8CFC6":revert?"0B3A52":"4A2A02";
             PubT(h,std::string("kk.fm")+size+k,!pair?"":
-                revert&&id!="C001A_S_SKL018"?Text(w,height,px,'l',color,"-","Revert to base"):
+                revert&&id!="C001A_S_SKL018"&&I(h,"fight.heroType")!=107?Text(w,height,px,'l',color,"-","Revert to base"):
                 draw(named,w,height,px,color,"-"));
         }
     }
+    LAP("L moves");
     for(int i=0;i<2;++i){
         int ally=actorSlot(i?"fight.ally1":"fight.ally0");
         PubI(h,"kk.ally"+std::to_string(i),ally);
@@ -635,5 +650,6 @@ void Loadout(const game::Mem& m, Instance& s) {
         const auto now=open<=8?describe(lead,(open>4?0x150:0)+8*order[i],open>4):describe(actorSlot(i<2?"fight.ally0":"fight.ally1"),0xe0+8*(i%2),false);
         PubT(h,"kk.slotNow",draw(now,610,56,34,"FFF9ED","s190900"));
     }
+    LAP("L allies");
     Nicks(s,m);
 }

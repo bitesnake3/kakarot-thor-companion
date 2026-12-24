@@ -36,11 +36,11 @@ The companion alone:
 ## Requirements
 
 - [Peanuts Native](https://github.com/igawa6/peanuts-native) or [Eden Duo](https://github.com/igawa6/eden-duo), current builds (companion package runtime 17 or newer; button animations need runtime 25).
-- An AYN Thor or another dual-screen Android handheld (Android arm64 module).
+- An AYN Thor or another dual-screen Android handheld (Android arm64 module). A Linux x86_64 module for desktop Eden Duo is included too; it passes a load test but has not been run with the game.
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.39.2 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.37.0.
+Version 1.39.3 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.37.0.
 
 ## Install
 
@@ -65,6 +65,7 @@ The native module is in `native/kk/`.
 
 ```sh
 NDK=/path/to/android-ndk-r27c EDEN_SRC=/path/to/eden-duo sh native/kk/build-android.sh
+EDEN_SRC=/path/to/eden-duo sh native/kk/build-linux.sh   # optional, desktop Linux
 EDEN_COMPANIONS=/path/to/eden-duo-companions python3 companion/gen.py
 ```
 

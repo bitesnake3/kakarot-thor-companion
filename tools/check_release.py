@@ -18,7 +18,7 @@ with ZipFile(archive) as z:
     assert json.loads(z.read('dualscreen/E99DFFA39354B606.json')) == {'points': {}}
     assert package['title_id'] == '010051C0134F8000'
     mod = package['module']
-    assert list(mod['libraries']) == ['android-arm64-v8a']
+    assert list(mod['libraries']) in (['android-arm64-v8a'], ['android-arm64-v8a', 'linux-x86_64'])
     lib = mod['libraries']['android-arm64-v8a']
     so = z.read('dualscreen/'+lib['path'])
     assert so[:5] == b'\x7fELF\x02' and int.from_bytes(so[18:20],'little') == 183

@@ -78,7 +78,8 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     int mode=flag("@flag:questView");
     std::vector<string> list;
     static const auto away=[]{std::array<std::map<string,Chapter>,9> a;
-        for(auto& q:awayQuests)a[size_t(q.story)][q.id]={q.id,q.title,q.summary,0,q.level};return a;}();
+        for(auto& q:awayQuests)a[size_t(q.story)][q.id]={q.id,q.title,q.summary,0,q.level};
+        return a;}();
     auto chapter=[&](const string& id)->const Chapter*{
         if(story>0&&story<9){auto it=away[size_t(story)].find(id);return it==away[size_t(story)].end()?nullptr:&it->second;}
         for(auto& list:away)if(list.count(id))return nullptr;

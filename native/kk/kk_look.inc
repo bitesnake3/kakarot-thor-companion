@@ -22,7 +22,17 @@ bool draw(kk::Library& lib,const std::string& key,kk::Image& img){
         const int glyph=side*62/100;kk::Image sign;
         if(!lib.Load("kk:x:Panel_Base:@"+std::to_string(cell*112)+",0,112,112"+fit(side),img)||
            !lib.Load("kk:x:Icon_Skill00:@"+std::to_string(icon%3*100)+","+std::to_string(icon/3*100)+",100,100"+fit(glyph),sign))return false;
-        blit(sign,img,(side-glyph)/2,(side-glyph)/2);return true;
+        blit(sign,img,(side-glyph)/2,(side-glyph)/2);
+        // The coin's own thin gold edge is lost on the orange rows: the cream ring and dark edge of the portraits.
+        for(int y=0;y<side;++y)for(int x=0;x<side;++x){
+            const double r=std::hypot(x+.5-side*.5,y+.5-side*.5);auto q=&img.rgba[4*(size_t(side)*y+x)];
+            const auto over=[&](int k){return std::clamp(side*k/1000.+.5-r,0.,1.);};
+            const double coin=over(395),cream=over(443),edge=over(482);   // how much of the pixel lies inside each circle
+            const int light[]={255,240,192},dark[]={58,23,10};
+            for(int k=0;k<3;++k)q[k]=uint8_t(std::lround(q[k]*coin+(light[k]*cream+dark[k]*(1-cream))*(1-coin)));
+            q[3]=uint8_t(std::lround(255*edge));
+        }
+        return true;
     }
     if(std::sscanf(key.c_str(),"kk:p:%d:%n",&side,&used)!=1||!used||side<24||side>512)return false;
     std::string stem=key.substr(size_t(used));

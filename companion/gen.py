@@ -16,7 +16,7 @@ from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS
 
 ROOT=Path(__file__).resolve().parents[1]
 TITLE='010051C0134F8000'
-VERSION='1.39.2'
+VERSION='1.39.3'
 RUNTIME=17
 OUT=ROOT/'out'
 BUILDER=Path(os.environ.get('EDEN_COMPANIONS',ROOT.parent/'eden-duo-companions'))/'tools/build_dualscreen_package.py'
@@ -582,6 +582,9 @@ def build():
         # The Thor's native module (native/kk/build-android.sh): draws the Area Map from the game files.
         module=ROOT/'native/kk/out/010051C0134F8000.so'
         extra=['--module',f'android-arm64-v8a={module}','--build-id',live.BUILD_ID]
+        # Desktop Eden Duo on Linux (native/kk/build-linux.sh).
+        linux=ROOT/'native/kk/out/linux/010051C0134F8000.so'
+        if linux.exists():extra+=['--module',f'linux-x86_64={linux}']
         subprocess.run([sys.executable,str(BUILDER),'--package',str(pkg),'--output',tmp,
                         '--version',VERSION,'--min-runtime',str(RUNTIME),*extra],check=True)
         # Eden's Android installer derives the add-on folder from this exact naming scheme.
@@ -600,6 +603,7 @@ def build():
     print('Thor release:',archive)
     with zipfile.ZipFile(archive) as z:
         mods={'dualscreen/modules/android-arm64-v8a/010051C0134F8000.so'} if module.exists() else set()
+        if linux.exists():mods.add('dualscreen/modules/linux-x86_64/010051C0134F8000.so')
         assert set(z.namelist())=={'package.json','dualscreen/manifest.json',reader}|{'dualscreen/img/'+k for k in assets}|mods
         assert json.loads(z.read(reader))==shipped
         assert z.testzip() is None

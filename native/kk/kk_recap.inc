@@ -20,7 +20,12 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
         }
         return true;
     };
-    if(!world||world!=r.world||save!=r.save||actor!=r.actor||F(h,"fight.hp")<=0){
+    // A fusion plays with a record of its own. The fight still belongs to the leader who started it.
+    const auto kind=I(h,"fight.heroType");
+    if(r.active&&(kind==106||kind==107))r.fused=true;
+    const bool same=(r.active||r.pending||r.show)&&world&&world==r.world&&save==r.save&&(r.fused||actor<0);
+    if(same)actor=r.actor;
+    if(!world||world!=r.world||save!=r.save||actor!=r.actor||(!same&&F(h,"fight.hp")<=0)){
         r={};r.world=world;r.save=save;r.actor=actor;
         if(page=="victory")nav=1;
     }
@@ -28,7 +33,7 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
         U addr=save+0x100+actor*0x300+0x2c8;
         if(fighting){
             if(!r.active){
-                r.active=true;r.pending=false;r.show=false;r.dismiss=false;
+                r.active=true;r.fused=false;r.kind=int(kind);r.pending=false;r.show=false;r.dismiss=false;
                 r.valid=m.Read(addr,r.exp)&&m.Read(ZeniAt(save,purse),r.cash);
                 r.bag.clear();if(!inventory(r.bag))r.bag.clear();
                 r.engaged=false;
@@ -47,11 +52,13 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
                     if(!r.bag.empty()&&inventory(bag)&&bag.size()==r.bag.size())
                         for(size_t i=0;i<bag.size();++i)if(bag[i]>r.bag[i])items+=bag[i]-r.bag[i];
                     r.rows.clear();
-                    if(exp>r.exp)r.rows.push_back({"EXP","+"+Grouped(exp-r.exp)});
+                    // The game's own screen shows the fusion's total. Each of the two gets a share of it.
+                    const char* own=r.kind<=2?"Goku EXP":r.kind<=7?"Vegeta EXP":r.kind==42?"Goten EXP":r.kind==43?"Trunks EXP":"EXP";
+                    if(exp>r.exp)r.rows.push_back({r.fused?own:"EXP","+"+Grouped(exp-r.exp)});
                     if(cash>r.cash)r.rows.push_back({"Zeni","+"+Grouped(cash-r.cash)});
                     if(items)r.rows.push_back({"Items","+"+to_string(items)});
 #ifdef KK_PROBE
-                    if(std::ifstream("kk-win").good())r.rows={{"EXP","+209,987,123"},{"Zeni","+12,400"},{"Items","+4"}};   // test only
+                    if(ProbeFile("kk-win").good())r.rows={{"EXP","+209,987,123"},{"Zeni","+12,400"},{"Items","+4"}};   // test only
 #endif
                     r.show=true;r.opened=false;r.pending=false;r.since=now;nav=6;
                 }else if(ms>=850){r.pending=false;nav=r.tab;}
@@ -70,6 +77,11 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
             if(page=="victory")nav=r.tab;
         }
     }
+#ifdef KK_PROBE  // test only: the Victory page without a fight
+    if(ProbeFile("kk-force").good()&&!r.show&&page=="live"){
+        r.rows={{"EXP","+209,987,123"},{"Zeni","+12,400"},{"Items","+4"}};r.show=true;r.opened=false;r.dismiss=false;r.since=now;nav=6;
+    }
+#endif
     // Pinned or tracked from Story: show it on the map right away.
     if(s.journal.go>0){
         if(page!="story"||nav||I(h,"pc.top"))s.journal.go=0;

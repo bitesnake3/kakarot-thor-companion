@@ -2,7 +2,7 @@
 bool FieldReady(const Mem& m,U save){
     auto h=m.h;
 #ifdef KK_PROBE  // test only: a story break
-    if(std::ifstream("kk-closed").good())return false;
+    if(ProbeFile("kk-closed").good())return false;
 #endif
     if(!h->write_memory || !(h->capabilities&EDEN_DSMOD_CAP_WRITE_MEMORY) ||
        !Mem::Heap(save)||I(h,"pc.top")!=0||!Mem::Heap(I(h,"pc.field"))||

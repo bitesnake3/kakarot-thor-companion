@@ -32,6 +32,33 @@
 
 namespace {
 
+#ifdef KK_PROBE
+// Test only. Asking for a file every tick costs more than the module: ask twice a second.
+struct ProbeFile {
+    bool there;
+    explicit ProbeFile(const char* n) {
+        static std::unordered_map<std::string,std::pair<int,bool>> seen;
+        auto& q=seen[n];
+        if(q.first--<=0){q.first=30;q.second=std::ifstream(n).good();}
+        there=q.second;
+    }
+    bool good() const{return there;}
+};
+// Test only: where the time of a sample goes.
+struct Lap {
+    std::chrono::steady_clock::time_point at;double sum[40]{},top[40]{};const char* name[40]{};int n=0;
+    void start(){at=std::chrono::steady_clock::now();n=0;}
+    void operator()(const char* what){
+        const auto now=std::chrono::steady_clock::now();
+        const double us=std::chrono::duration<double,std::micro>(now-at).count();at=now;
+        if(n<40){name[n]=what;sum[n]+=us;top[n]=std::max(top[n],us);++n;}
+    }
+} lap;
+#define LAP(x) lap(x)
+#else
+#define LAP(x)
+#endif
+
 constexpr char kBuild[] = "E99DFFA39354B6068F8E7C984C77BC8400000000000000000000000000000000";
 constexpr uint64_t kTitle = 0x010051C0134F8000ull;
 
@@ -499,7 +526,7 @@ struct Instance {
         game::U world=0,save=0,exp=0;
         unsigned cash=0;
         int actor=-1,tab=1;
-        bool valid=false,active=false,engaged=false,show=false,opened=false,dismiss=false,pending=false;
+        bool valid=false,active=false,engaged=false,fused=false,show=false,opened=false,dismiss=false,pending=false;int kind=0;
         std::chrono::steady_clock::time_point since{};
         std::vector<std::pair<std::string,std::string>> rows;   // what a win brought: label, amount
         std::vector<unsigned> bag;
@@ -583,7 +610,7 @@ struct Instance {
     kkpoints::Reader points;        // the data points (kk_points.inc), published first every tick
     CommunityState community;
     std::map<std::string,std::string> progressText;
-    std::map<std::string,int> progressInts;
+    std::map<std::string,int> progressInts; std::string progressPage;
     game::U skillRows=0; unsigned skillCount=0; std::vector<game::U> skillImage,passiveImage;  // the tables as last read, see Costs
     unsigned skillAt=0,passiveAt=0; game::U skillWorld=0;
     std::map<game::U,game::U> costs;
@@ -767,7 +794,7 @@ int PickMap(const std::string& row, int area, int story) {
             if (std::tolower(uint8_t(a[i])) != std::tolower(uint8_t(b[i]))) return false;
         return i == a.size() && !b[i];
     };
-    char field[16];
+    char field[32];
     std::snprintf(field, sizeof field, "Area%02d_P", area);
     const std::string own = story > 0 ? "_DLC" + std::to_string(story) : "";
     for (const auto& key : {row.empty() ? row : row + own, row, field + own, std::string(field)})
@@ -819,7 +846,8 @@ void PressSample(Instance& s,const EdenDsmodHostApi* h){
     in.foe=I(h,"fight.enemyVisibility")==3?game::U(std::max<int64_t>(0,I(h,"fight.target"))):0;
     in.health=in.foe?s.foeHealth>=0?s.foeHealth:F(h,"fight.enemy",-1):-1;in.top=F(h,"fight.enemyMax",0);in.hp=double(I(h,"kk.pHp"));in.ki=double(I(h,"kk.pKi"));
     if(!(in.health>=0&&in.health<=in.top))in.health=-1;
-    if(!(in.hp>0))in.hp=0;if(!(in.ki>0))in.ki=0;
+    if(!(in.hp>0))in.hp=0;
+    if(!(in.ki>0))in.ki=0;
     in.cool[0]=yes("kk.cool0");in.cool[1]=yes("kk.cool1");
     in.form=s.sparking;const auto& id=s.sparkId;
     in.color=id=="C001A_S_SKL005"||id=="C001A_S_SKL014"||id=="C003A_S_SKL013"?1:id=="C001A_S_SKL015"||id=="C003A_S_SKL014"?2:id.rfind("C011A",0)==0?3:0;
@@ -843,14 +871,16 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
             std::ofstream out("kk-has.txt");std::string n;std::unique_lock<std::mutex> lock(s->mu);
             while(ask>>n)if(n[0]=='?')s->lib.Find(n.substr(1),out);else out<<n<<' '<<s->lib.Has(n)<<' '<<s->lib.Text(n)<<'\n';
         }
-        probe::Run(h);
+        probe::Run(h);lap.start();
     }
 #endif
+    LAP("points");
     // The game's map state: a slice of the object scan every tick, the lists every 6 ticks.
     const game::Mem mem{h, h->main_base};
     const bool was = s->game.ok;
     progress::CommunityPad(*s,mem);
     Loadout(mem,*s);
+    LAP("community+loadout");
     auto world=game::U(I(h,"ue.world"));
     if (game::Mem::Heap(world) && world!=s->currentWorld) {
         s->endHunt();s->currentWorld=world;
@@ -866,6 +896,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         --s->mapSearch;
         for(int i=0;i<4;++i) s->game.Step(mem);
     }
+    LAP("scan");
     s->story.Update(mem,s->game,world,s->ticks);
     {
         // The player exists before the loading screen goes away, at times in the wrong place.
@@ -884,6 +915,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         }else ++s->awayTicks;
         for(int i=0;i<3;++i)PubT(h,"kk.waitBall"+std::to_string(i),"module:kk:ball:"+std::to_string(s->waitBalls[i])+":1:96");
     }
+    LAP("story");
     // The field manager owns the displayed radar. The object scan can also
     // find a detached copy from the last cutscene, even in the same world.
     auto field=game::U(I(h,"pc.field"));
@@ -899,8 +931,10 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
             }
         }
     }
+    LAP("radar find");
     const bool editing = PaletteSample(*s,mem);
 
+    LAP("palette");
     // A newly opened menu can allocate its objects anywhere in the table.
     // Limit the faster search to a short interval after each screen change.
     if (editing || I(h,"pc.top")<=0 || I(h,"pc.topVis")!=1) s->menuSearch=0;
@@ -909,6 +943,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         for (int i=0;i<5;++i) s->game.Step(mem);
     }
     if (s->game.ok != was || (!s->game.ok && s->game.retry == 300)) Log(h, EDEN_DSMOD_LOG_INFO, "game map " + std::string(s->game.ok ? "found: " : "not found: ") + s->game.why);
+    LAP("menu scan");
     if (++s->ticks % 6 == 0) {
         auto prior=s->ranges;
         s->ranges.clear(); s->icons.clear();
@@ -949,6 +984,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         }
     }
 
+    LAP("map lists");
     // The game moves the player while these points are read, so a single sample can fail a check.
     // Keep the last good area and position for half a second before showing the waiting state.
     int area = AreaFromPoints(h);
@@ -1040,7 +1076,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     PubI(h,"kk.worldPulse",pulse);
     PubI(h,"kk.worldDone",s->worldStep<0);
     PubT(h, "kk.zone", live ? Msg(560, 64, 36, 'l', "2A1000", "-", kMaps[map].name) : "");
-    char name[8];
+    char name[16];
     std::snprintf(name, sizeof name, "Area_%02d", area < 0 ? 0 : area);
     const std::string area_row = live ? kMaps[map].name : name;
     PubF(h, "kk.px", px);
@@ -1071,9 +1107,10 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         }
         PubT(h,"kk.meWarm",live&&s->warmed<72?src(s->warmed):"");
 #ifdef KK_PROBE  // test only: how it was before 1.26.7
-        if(std::ifstream("kk-oldarrow").good()){PubT(h,"kk.me0","");PubT(h,"kk.meWarm","");}
+        if(ProbeFile("kk-oldarrow").good()){PubT(h,"kk.me0","");PubT(h,"kk.meWarm","");}
 #endif
     }
+    LAP("travel+arrow");
     // Follow window around the player for the default view (Recenter returns here); a town map
     // is small, so its window is too.
     const bool town = live && std::strncmp(kMaps[map].row, "area", 4) == 0;
@@ -1148,6 +1185,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         s->tap_seq = seq;
     }
 
+    LAP("window");
     // Marker slots.
     std::vector<Slot> slots(kSlots);
     int types[kSlots]{};
@@ -1271,7 +1309,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         unsigned away=atlas::substoryAreas(*s,mem,world),local=0;
         if(int here=atlas::home(s->area);here>=0)local=away&(1u<<atlas::dest[here].area);
 #ifdef KK_PROBE
-        if(std::ifstream("kk-away").good()){away|=1u<<7|1u<<3|1u<<4|1u<<2;s->alerts.subs[3]=3;}   // test only
+        if(ProbeFile("kk-away").good()){away|=1u<<7|1u<<3|1u<<4|1u<<2;s->alerts.subs[3]=3;}   // test only
 #endif
         away&=~local;
         PubI(h,"kk.subDot",live&&(s->alerts.questHold>0||s->alerts.quests>0||local));
@@ -1320,6 +1358,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
           default:return 8;
         }
     };
+    LAP("slots");
     int totals[9]{},seen[9]{};
     if(s->community.save&&s->visitSave!=s->community.save){
         s->visited.clear();s->visitSave=s->community.save;
@@ -1347,6 +1386,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         PubT(h, k + ".place", shown && sl.group == GPlace ? sl.icon : "");
         PubI(h, k + ".kind", shown ? sl.group : -1);
     }
+    LAP("markers");
     // Straight-line distance, in steps that keep the number of distinct text pictures low.
     auto meters = [&](const Slot& sl) {
         const double m = std::hypot(sl.x - px, sl.y - py) / 91.44;
@@ -1359,6 +1399,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     };
 
     atlas::sample(*s,mem,slots,types,px,py,mapPage,world,field,state,ready,travel);
+    LAP("atlas");
     // Selection ring.
     const int64_t focus = s->focusing&&mainIndex>=0?kQuests+mainIndex:s->selected >= 0 ? s->selected : s->tracked;
     const Slot* fs = focus >= 0 && live ? &slots[size_t(focus)] : nullptr;
@@ -1435,11 +1476,24 @@ void SampleSafe(void* p, const EdenDsmodHostApi* h) {
     if (s->rest > 0) { --s->rest; return; }
     try {
 #ifdef KK_PROBE
-        if (std::ifstream("kk-gone").good()) { s->idle = 1000; return; }   // test only: no second screen
+        if (ProbeFile("kk-gone").good()) { s->idle = 1000; return; }   // test only: no second screen
+#endif
+#ifdef KK_PROBE  // test only: what a sample costs
+        static double sum=0,worst=0;static int count=0;
+        const auto t0=std::chrono::steady_clock::now();lap.start();
 #endif
         Sample(p, h);
+        LAP("rest");
 #ifdef KK_PROBE
-        if (std::ifstream("kk-throw").good()) throw 1;                     // test only
+        const double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t0).count();
+        sum+=us;worst=std::max(worst,us);
+        if(++count==300){
+            const char* page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
+            std::ofstream("kk-cost.txt",std::ios::app)<<(page?page:"-")<<' '<<int(sum/count)<<" us avg, "<<int(worst)<<" worst";
+            {std::ofstream o("kk-cost.txt",std::ios::app);for(int i=0;i<lap.n;++i){o<<" | "<<lap.name[i]<<' '<<int(lap.sum[i]/count)<<'/'<<int(lap.top[i]);lap.sum[i]=lap.top[i]=0;}o<<'\n';}
+            sum=worst=0;count=0;
+        }
+        if (ProbeFile("kk-throw").good()) throw 1;                     // test only
 #endif
     } catch (...) {
         s->rest = 60;
@@ -1468,7 +1522,7 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
     if(a.size()==9&&a.rfind("kk.join.",0)==0)return s->route.join(a.back()-'0',int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     if(a=="kk.party")return s->route.select(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     if(a=="kk.assign"){
-        if((arg<1||arg>4)&&arg!=20||s->bagEdit.command)return EDEN_DSMOD_FALSE;
+        if(((arg<1||arg>4)&&arg!=20)||s->bagEdit.command)return EDEN_DSMOD_FALSE;
         s->bagEdit.command=int(arg);return EDEN_DSMOD_TRUE;
     }
     if(a=="kk.bag"){
@@ -1674,7 +1728,7 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
     constexpr char kArrow[]="kk:x:Micon20:=70,70:r";
     const bool arrow=k.rfind(kArrow,0)==0;
 #ifdef KK_PROBE
-    if(arrow&&std::ifstream("kk-slowarrow").good())std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    if(arrow&&ProbeFile("kk-slowarrow").good())std::this_thread::sleep_for(std::chrono::milliseconds(150));
 #endif
     sink(receiver, uint32_t(img.w), uint32_t(img.h), img.rgba.data(), img.rgba.size());
     if(k.rfind("kk:atlas:",0)==0)s->atShown=unsigned(std::atoi(k.c_str()+9));

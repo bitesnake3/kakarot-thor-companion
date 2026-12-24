@@ -63,7 +63,8 @@ struct Motion {
         // Tab signs: a hop when they appear and again now and then.
         if(!in.dot)dots=now;
         else hop("mq",std::fmod(now-dots,6000),12);
-        if(in.skills>skills)go(Badge);skills=in.skills;hop("ms",t(Badge),14);
+        if(in.skills>skills)go(Badge);
+        skills=in.skills;hop("ms",t(Badge),14);
         // Skill tree
         edge(Panel,in.panel);slide("mt",Panel,620,200);
         edge(Window,in.window);slide("mw",Window,620,220);

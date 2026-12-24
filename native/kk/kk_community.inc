@@ -195,7 +195,7 @@ string Portrait(int id,int size){
     return e?"module:kk:badge:"+to_string(id)+":"+to_string(size):"";
 }
 string Detail(Instance& s,const Mem& m,int active,string key){
-    auto& c=s.community;auto h=m.h;
+    auto& c=s.community;
     auto set=[&](string name,int v){s.progressInts["cm."+name]=v;};
     auto put=[&](string name,string v){s.progressText["cm."+name]=v;};
     auto title=[&](string name,string v,int w,int ht,int px,const char* col="FFF4D6"){
