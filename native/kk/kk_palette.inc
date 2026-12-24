@@ -31,10 +31,12 @@ double FoeHealth(const game::Mem& m,game::U target,double top){
     if(!game::Mem::Heap(stats)||!m.Read(stats+0x28,most)||!m.Read(stats+0x38c,now)||!(top>0)||!(std::abs(most-top)<=1)||!(now>=0&&now<=top+1))return -1;
     return now;
 }
+std::string FighterCode(const game::Mem& m,game::U actor);
 // F_ is the large leader picture, D_ the same face for lists.
 void Faces(Instance& s,const game::Mem& m,int chosen){
     using U=game::U;
     const auto* h=m.h;
+    if(auto p=h->get_text?h->get_text(h->userdata,"__page"):nullptr;p&&!std::strcmp(p,"victory"))chosen=0;   // the winner is the leader
     auto step=[&](U a,U off){return game::Mem::Heap(a)?m.P(a+off):U(0);};
     auto name=[&](U o){return game::Mem::Heap(o)?m.ObjName(o):std::string{};};
     U pc=step(step(step(step(U(I(h,"ue.world")),0x170),0x38),0),0x30);
@@ -51,12 +53,33 @@ void Faces(Instance& s,const game::Mem& m,int chosen){
         if(valid){t[0]='D';if(t!=s.face[i]){std::unique_lock<std::mutex> lock(s.mu,std::try_to_lock);if(lock&&s.lib.Has(t))s.face[i]=t;}}
         int base=OpenMenu::portrait(id);
         std::string show=!s.face[i].empty()?s.face[i]:base>0&&base<15?"D_"+std::string(stems[base])+"_00_00":"Icon_Spo";
-        show="module:kk:x:"+show;
-        PubT(h,"kk.face"+std::to_string(i),show+":=178,178");
-        if(!i)PubT(h,"kk.faceBig",show+":=319,319");
-        if(i==(U(I(h,!chosen?"fight.hero":chosen==1?"fight.ally0":"fight.ally1"))?chosen:0))PubT(h,"kk.faceP",show+":=178,178");
+        const std::string big=show;show="module:kk:p:128:"+show;
+        PubT(h,"kk.face"+std::to_string(i),show);
+        if(!i)PubT(h,"kk.faceBig","module:kk:p:319:"+big);
+        if(i==(U(I(h,!chosen?"fight.hero":chosen==1?"fight.ally0":"fight.ally1"))?chosen:0)){
+            PubT(h,"kk.faceP",show);
+            const auto code=game::Mem::Heap(pawn)?FighterCode(m,pawn):"";
+            std::string figure;
+            if(figure.empty()&&big.size()==13&&big[1]=='_'){
+                static std::map<std::string,std::string> known;   // Has() needs the lock: ask once per picture
+                auto it=known.find(big);
+                if(it==known.end()){
+                    std::unique_lock<std::mutex> lock(s.mu,std::try_to_lock);
+                    if(lock&&s.opened){
+                        std::string pick=big;
+                        for(auto t:{"Ev"+big.substr(1),"Ev"+big.substr(1,10)+"00","Ev"+big.substr(1,7)+"00_00"})if(s.lib.Has(t)){pick=t;break;}
+                        it=known.emplace(big,pick).first;
+                    }
+                }
+                if(it!=known.end())figure=it->second;
+            }
+            PubT(h,"kk.hero",figure.empty()?"":"module:kk:x:"+figure+":=620,620");
+#ifdef KK_PROBE
+            static std::string was;if(was!=code+big+figure){was=code+big+figure;if(auto* f=std::fopen("figure.log","a")){std::fprintf(f,"%s %u %s -> %s\n",code.c_str(),id,big.c_str(),figure.c_str());std::fclose(f);}}
+#endif
+        }
         const int slot=int(I(h,"@flag:slotPick"));
-        if(i==(slot<=8?0:slot<=10?1:2))PubT(h,"kk.faceO",show+":=178,178");
+        if(i==(slot<=8?0:slot<=10?1:2))PubT(h,"kk.faceO",show);
     }
 }
 
@@ -120,12 +143,12 @@ void RosterFaces(Instance& s,const game::Mem& m,const OpenMenu& r){
     static constexpr const char* stems[]={"","Pcl00","Gok00","Ghn00","Ghn01","Vgt00","Krr00","Ymc00","Trk00","Tsh00","Gtn00","A1800","Coz00","Ghn14","Trk01"};
     auto face=[&](int row){
         unsigned id=row>=0&&row<r.count?unsigned(r.roster[row]):0;
-        if(auto f=s.rosterFace.find(id);f!=s.rosterFace.end())return "module:kk:x:"+f->second;
+        if(auto f=s.rosterFace.find(id);f!=s.rosterFace.end())return f->second;
         int base=OpenMenu::portrait(id);
-        return "module:kk:x:"+(base>0&&base<15?"D_"+std::string(stems[base])+"_00_00":std::string("Icon_Spo"));
+        return (base>0&&base<15?"D_"+std::string(stems[base])+"_00_00":std::string("Icon_Spo"));
     };
-    for(int i=0;i<12;++i)PubT(h,"kk.pf"+std::to_string(i),face(r.rowIndex(i))+":=114,114");
-    PubT(h,"kk.pfC",face(r.choice)+":=231,231");
+    for(int i=0;i<12;++i)PubT(h,"kk.pf"+std::to_string(i),"module:kk:p:114:"+face(r.rowIndex(i)));
+    PubT(h,"kk.pfC","module:kk:p:231:"+face(r.choice));
 }
 
 std::string Grouped(uint64_t n){
@@ -148,23 +171,35 @@ void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int
     auto rec=[&](int slot){return save+0x100+U(slot)*0x300;};
     auto put=[&](const std::string& k,int w,int ht,int px,char align,const char* col,const std::string& v){PubT(h,"kk.n."+k,Text(w,ht,px,align,col,"-",v));};
     auto level=[&](int slot){unsigned v=slot<0?0:m.D(rec(slot)+0x2c0);return v>0&&v<1000?"Lv. "+std::to_string(v):std::string{};};
-    put("leadLv",200,60,33,'l',"FFF2CD",level(lead));
-    put("lv",200,60,33,'l',"FFF2CD",level(chosen));
-    put("lvS",200,56,29,'l',"FFF2CD",level(chosen));
-    for(auto k:{"hp","ki"}){
-        double v=F(h,(std::string("fight.")+k).c_str()),top=F(h,(std::string("fight.")+k+"Max").c_str());
-        bool ok=std::isfinite(v)&&std::isfinite(top)&&v>=0&&top>0&&top<4e9;
-        put(k,340,54,27,'r',"FFF2CD",ok?Grouped(uint64_t(std::ceil(v)))+" / "+Grouped(uint64_t(top)):"");
+    PubT(h,"kk.n.lv",Text(230,46,29,'l',"3F1505","-",chosen>=0&&m.D(rec(chosen)+0x2c0)>0&&m.D(rec(chosen)+0x2c0)<1000?"Level "+std::to_string(m.D(rec(chosen)+0x2c0)):""));
+    // HP of each fighter in the field from its own status: +0x28 maximum, +0x38c current.
+    auto life=[&](int who,double& now,double& top){
+        static constexpr const char* keys[]={"fight.hero","fight.ally0","fight.ally1"};
+        const U actor=U(I(h,keys[who]));const U part=game::Mem::Heap(actor)?m.P(actor+0x7e8):0,stats=game::Mem::Heap(part)?m.P(part+0xc8):0;
+        float v=-1;now=top=0;
+        if(!game::Mem::Heap(stats)||!m.Read(stats+0x28,top)||!m.Read(stats+0x38c,v)||!(top>0&&top<4e9)||!(v>=0&&v<=top*1.01)){now=top=0;return;}
+        now=v;
+    };
+    {
+        const int pick=Chosen(h),who=(pick==1&&ally0>=0)||(pick==2&&ally1>=0)?pick:0;
+        double v=0,top=0,ki=0,most=0;
+        if(!who){v=F(h,"fight.hp");top=F(h,"fight.hpMax");ki=F(h,"fight.ki");most=F(h,"fight.kiMax");}else{life(who,v,top);v=std::min(top,double(m.D(rec(who==1?ally0:ally1)+0x2d0)));}   // their status has no current HP, the save record does
+        auto ok=[](double a,double b){return std::isfinite(a)&&std::isfinite(b)&&a>=0&&b>0&&b<4e9;};
+        const bool a=ok(v,top),b=ok(ki,most);
+        PubI(h,"kk.pHp",a?std::llround(v):0);PubI(h,"kk.pTop",a?std::llround(top):0);
+        PubI(h,"kk.pKi",b?std::llround(ki):0);PubI(h,"kk.pKiTop",b?std::llround(most):0);
+        put("phLine",420,34,23,'r',"D6FF9E",!a?"":Grouped(uint64_t(std::ceil(v)))+" / "+Grouped(uint64_t(top)));
+        put("pkLine",420,34,23,'r',"A9E9FF",b?Grouped(uint64_t(std::ceil(ki)))+" / "+Grouped(uint64_t(most)):"");
     }
     for(int i=0;i<2;++i){
         int slot=i?ally1:ally0;unsigned v=slot<0?0:m.D(rec(slot)+0x2d0);
-        put("al"+std::to_string(i),250,50,28,'l',"B5F46B",slot>=0&&v<100000000?"HP "+Grouped(v):"");
+        put("al"+std::to_string(i),250,40,27,'l',"D6FF9E",slot>=0&&v<100000000?"HP "+Grouped(v):"");
     }
     if(chosen>=0){
-        put("exp",190,60,30,'r',"FFF2CD",Grouped(m.P(rec(chosen)+0x2c8)));
-        put("learned",160,60,30,'r',"FFF2CD",Grouped(m.D(rec(chosen)+0x108)));
+        put("exp",420,60,32,'r',"FFF2CD",Grouped(m.P(rec(chosen)+0x2c8)));
+        put("learned",420,60,32,'r',"FFF2CD",Grouped(m.D(rec(chosen)+0x108)));
         static constexpr std::pair<const char*,int> stats[]={{"hpUp",0x2e0},{"kiUp",0x2e4},{"atk",0x2e8},{"def",0x2ec},{"range",0x2f0},{"guard",0x2f4}};
-        for(auto& [k,off]:stats)put(k,210,80,33,'r',"FFF2CD","+"+Grouped(m.D(rec(chosen)+U(off))));
+        for(auto& [k,off]:stats)put(k,190,76,32,'r',"FFFFFF","+"+Grouped(m.D(rec(chosen)+U(off))));
     }
     for(int i=0;i<6;++i)put("orb"+std::to_string(i),210,80,42,'l',"FFFFFF",Grouped(m.D(OrbsAt(save,Purse(s.story.story))+U(i)*4)));
     // Enemy HP changes many times a second: one cell per digit, so only a dozen
@@ -181,7 +216,7 @@ void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int
         }
         for(int i=0;i<22;++i){
             char c=i<int(t.size())?t[t.size()-1-size_t(i)]:' ';
-            PubT(h,"kk.eh"+std::to_string(i),c==' '?"":Text(30,54,30,'c',"FFF5D9","-",std::string(1,c)));
+            PubT(h,"kk.eh"+std::to_string(i),c==' '?"":Text(34,54,33,'c',"FFF9EA","o1d0b04",std::string(1,c)));
         }
     }
     for(int i=0;i<6;++i)put("mi"+std::to_string(i),96,60,32,'r',"FFF2CD",Grouped(uint64_t(std::max<long long>(0,I(h,("menu.item"+std::to_string(i)).c_str())))));
@@ -227,8 +262,8 @@ void Numbers(Instance& s,const game::Mem& m,game::U save,int lead,int chosen,int
             if(!name.empty())s.foeName=name;
         }
     }
-    PubT(h,"kk.foeFace",s.foeFace.empty()?"module:kk:x:Micon29:=174,174":"module:kk:x:"+s.foeFace+":=174,174");
-    PubT(h,"kk.foeName",Text(550,81,48,'l',"FFF9ED","s190900",s.foeName.empty()?"Enemy":s.foeName));
+    PubT(h,"kk.foeFace",s.foeFace.empty()?"module:kk:p:190:Micon29":"module:kk:p:190:"+s.foeFace);
+    PubT(h,"kk.foeName",Text(900,70,44,'l',"FFF9EA","o1d0b04",s.foeName.empty()?"Enemy":s.foeName));
 }
 
 bool PaletteSample(Instance& inst, const game::Mem& m) {
@@ -255,10 +290,32 @@ bool PaletteSample(Instance& inst, const game::Mem& m) {
     PubI(h,"kk.lineRequest",inst.lineRequest);
     int pulse=inst.route.tick(m,int(I(h,"@flag:cmd.open")/1000),partyOpen,party);
     const auto& r=inst.route;
+    {
+        const auto world=game::U(I(h,"ue.world"));
+        pulse=inst.veil.Update(m,r.goal>=4||(inst.atlas.drive&&inst.atlas.drive!=13&&inst.atlas.drive!=2),game::U(I(h,"pc.field")),game::Mem::Heap(world)?m.P(world+0x170):0,
+            top>0?game::U(top):0,world==inst.currentWorld&&I(h,"fight.count")<=0,pulse);
+        PubI(h,"kk.veil",inst.veil.on);
+#ifdef KK_PROBE
+        static int was=-1;static unsigned at=0;++at;
+        if(const int now=r.step*1000+pulse*100+r.goal*10+inst.veil.on;now!=was){
+            was=now;
+            if(auto* f=std::fopen("route.log","a")){
+                std::fprintf(f,"%u goal %d step %d age %d stable %d cmd %d pulse %d cursor %d choice %d veil %d age %d cmdopen %lld\n",at,r.goal,r.step,r.age,r.stable,r.command,pulse,r.cursor,r.choice,inst.veil.on,inst.veil.age,(long long)I(h,"@flag:cmd.open"));
+                std::fclose(f);
+            }
+        }
+#endif
+    }
     const bool picking=r.step==5;
     PubI(h,"kk.returning",r.step==8);
+    // A party change has its own time limits: the request must not run out half way.
+    if(r.locked)inst.partyNotice=420;
+    else if(inst.partyNotice)--inst.partyNotice;
+    if(r.goal&&!r.locked)inst.partyNotice=0;
+    PubI(h,"kk.partyNotice",inst.partyNotice);
+    PubI(h,"kk.holding",r.goal>=4||inst.veil.on);
     PubI(h,"kk.picking",picking);
-    PubI(h,"kk.partyBusy",r.goal>=4);
+    PubI(h,"kk.partyBusy",r.goal>=4||inst.veil.on);
     if(!picking)inst.rosterFace.clear();
     if(picking){
         RosterFaces(inst,m,r);
@@ -292,26 +349,19 @@ static constexpr const char* transformations[] = {
 #include "kk_quick.inc"
 #include "kk_equip.inc"
 #include "kk_touch_tree.inc"
-#include "kk_kits.inc"
 #include "kk_recap.inc"
-// v1.70 PaletteItems. Edit only existing, distinct, verified recovery
-// strings. Empty FStrings need the game's allocator and stay native.
+// v1.70 PaletteItems. Changing them: kk_shortcuts.inc.
 void BattleItems(Instance& s,const game::Mem& m,game::U records){
     auto h=m.h;
-    constexpr const char* ids[]={"Item_11001","Item_11002","Item_11003","Item_12001","Item_12002",
-        "Item_12003","Item_13001","Item_13002","Item_13003","Item_12004","Item_12005","Item_12006",
-        "Item_12007","Item_12008","Item_12009","Item_12010","Item_12011","Item_12012","Item_12013","Item_12014","Item_12015"};
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
     bool here=page&&!std::strcmp(page,"items")&&I(h,"@flag:bagTab")==5;
     auto& edit=s.bagEdit;
     int command=std::exchange(edit.command,0);
     const int purse=Purse(s.story.story);
     auto bag=BagAt(records,purse),base=ShortcutsAt(records,purse);
-    int wanted=0;
-    for(int i=0;i<10;++i)if("Item_"+std::to_string(s.bagPick)==ids[i])wanted=i+1;
-    unsigned amount=here&&wanted&&game::Mem::Heap(records)?m.D(bag+12*wanted):0;
-    bool allow=here&&!edit.blocked&&amount&&amount<=999&&progress::FieldReady(m,records)&&
-        m.ObjName(m.P(records+16))=="ATSaveGame"&&!I(h,"@flag:cmd.open");
+    const progress::BagItem* pick=nullptr;unsigned amount=0;
+    if(here&&s.bagPick&&game::Mem::Heap(records))for(auto& item:progress::bagItems)if(!item.group&&item.id==s.bagPick)
+        if(unsigned n=m.D(bag+12*unsigned(item.slot));n&&n<=999){pick=&item;amount=n;break;}
     int slots[4]{},icon[4]{};unsigned have[4]{};
     for(int i=0;i<4;++i){
         unsigned qty=0;
@@ -326,7 +376,6 @@ void BattleItems(Instance& s,const game::Mem& m,game::U records){
                 if(qty)break;
             }
         }
-        if(slots[i]==wanted&&wanted)allow=false;
         bool fighting=page&&!std::strcmp(page,"fight");
         if(!fighting||s.itemId[i]!=slots[i])s.flash[i]=0;
         else if(slots[i]&&int(qty)<s.lastQty[i])s.flash[i]=32;
@@ -343,13 +392,13 @@ void BattleItems(Instance& s,const game::Mem& m,game::U records){
         {
             const auto k=std::to_string(i);const bool some=slots[i]!=0;
             const std::string row=some?PaletteString<16>(m,base+24*i)+"_Name":"";
-            PubT(h,"kk.ia"+k,some?progress::BagArt(icon[i],76):"");
-            PubT(h,"kk.in"+k,some?Msg(184,51,27,'l',"FFFFFF","-",row):"");
+            PubT(h,"kk.ia"+k,some?progress::BagArt(icon[i],96):"");
+            PubT(h,"kk.in"+k,some?Msg(166,52,23,'l',"FFFFFF","s190900",row):"");
             PubT(h,"kk.ib"+k,some?progress::BagArt(icon[i],122):"");
             PubT(h,"kk.im"+k,some?Msg(359,69,35,'l',"FFFFFF","-",row):"");
         }
         PubT(h,"kk.n.q"+std::to_string(i),Text(180,60,35,'r',"FFF2CD","-","x"+std::to_string(qty)));
-        PubT(h,"kk.n.b"+std::to_string(i),Text(100,46,28,'l',"FFDA57","-","x"+std::to_string(qty)));
+        PubT(h,"kk.n.b"+std::to_string(i),Text(150,46,29,'r',"FFE12A","o1d0b04","x"+std::to_string(qty)));
     }
     {
         const double life=F(h,"fight.hp"),top=F(h,"fight.hpMax");
@@ -359,48 +408,38 @@ void BattleItems(Instance& s,const game::Mem& m,game::U records){
         PubI(h,"kk.heal",low?HealSlot(slots,have,life,top):0);
         PubI(h,"kk.healPulse",(s.ticks/24)%2);
     }
-    if(!here){edit.target=0;return;}
-    auto safe=[&](int i){
-        if(!allow||i<0||i>3||!slots[i]||slots[i]>10)return false;
-        auto at=base+24*i,buf=m.P(at);
-        if(!game::Mem::Heap(buf)||m.D(at+8)!=11||m.D(at+12)!=16||m.D(at+16)>999)return false;
-        for(int n=0;n<4;++n)if(n!=i&&m.P(base+24*n)==buf)return false;
-        return true;
-    };
-    if(command==5)edit.target=0;
-    if(command>=1&&command<=4&&safe(command-1)){
-        edit.target=command;edit.save=records;edit.pick=wanted;edit.prev=slots[command-1];
-        edit.buf=m.P(base+24*(command-1));edit.oldQty=m.D(base+24*(command-1)+16);edit.stock=amount;
+    if(!here){edit.drop=false;return;}
+    std::array<Shortcuts::Slot,4> now{};
+    bool calm=!edit.blocked&&progress::FieldReady(m,records)&&m.ObjName(m.P(records+16))=="ATSaveGame"&&!I(h,"@flag:cmd.open");
+    bool bare=false;int same=-1;const std::string name=pick?"Item_"+std::to_string(pick->id):"";
+    for(int i=0;i<4&&calm;++i){
+        calm=Shortcuts::Load(m,base+24*i,now[size_t(i)])&&Shortcuts::Sound(now[size_t(i)]);
+        for(int n=0;n<i;++n)if(now[size_t(i)].text&&now[size_t(i)].text==now[size_t(n)].text)calm=false;
+        bare|=!now[size_t(i)].text;
+        if(pick&&PaletteString<16>(m,base+24*i)==name)same=i;
     }
-    if(edit.target){
-        int i=edit.target-1;
-        auto at=base+24*i;
-        if(!safe(i)||records!=edit.save||wanted!=edit.pick||slots[i]!=edit.prev||
-            m.P(at)!=edit.buf||m.D(at+16)!=edit.oldQty||amount!=edit.stock)edit.target=0;
-        else if(command==6){
-            std::array<uint16_t,5> old{},next{};
-            for(int n=0;n<5;++n){old[n]=ids[edit.prev-1][5+n];next[n]=ids[wanted-1][5+n];}
-            auto valid=[&](){return progress::FieldReady(m,records)&&m.P(at)==edit.buf&&m.D(at+8)==11&&m.D(at+12)==16;};
-            auto put=[&](auto addr,const auto& value){return h->write_memory(h->userdata,addr,&value,sizeof value);};
-            unsigned qty=std::min(amount,wanted==10?3u:20u);
-            auto name=[&](){return PaletteString<16>(m,at);};
-            if(valid()&&name()==ids[edit.prev-1]&&m.D(at+16)==edit.oldQty){
-                bool done=put(edit.buf+10,next)&&valid()&&name()==ids[wanted-1]&&
-                    put(at+16,qty)&&valid()&&m.D(at+16)==qty&&name()==ids[wanted-1];
-                if(!done){
-                    if(valid()&&name()==ids[wanted-1])put(edit.buf+10,old);
-                    if(valid()&&m.D(at+16)==qty)put(at+16,edit.oldQty);
-                    if(!valid()||name()!=ids[edit.prev-1]||m.D(at+16)!=edit.oldQty)edit.blocked=true;
-                }else allow=false;
-            }
-            edit.target=0;
-        }
+    if(calm&&bare)s.shortcuts.Search(m,I(h,"ue.world"));
+    if(command==20)edit.drop=!edit.drop;
+    auto can=[&](int i){return calm&&(edit.drop?slots[i]>0:pick&&(now[size_t(i)].text||same>=0||!s.shortcuts.spare.empty()));};
+    if(command>=1&&command<=4&&can(command-1)){
+        const int i=command-1;
+        const bool done=edit.drop?Shortcuts::Clear(m,base,now,i):s.shortcuts.Assign(m,base,now,i,same,name,amount);
+        if(done&&!edit.drop){edit.set=i+1;edit.age=70;}
+        if(edit.drop&&done)edit.drop=std::count_if(slots,slots+4,[](int n){return n>0;})>1;
+        Shortcuts::Slot check;
+        for(int n=0;n<4;++n)if(!Shortcuts::Load(m,base+24*n,check)||!Shortcuts::Sound(check))edit.blocked=true;
     }
-    for(int i=0;i<4;++i)PubI(h,"bag.change"+std::to_string(i),safe(i));
-    PubI(h,"bag.replace",edit.target);
+    if(edit.age>0)--edit.age;else edit.set=0;
+    const bool any=std::any_of(slots,slots+4,[](int n){return n>0;});
+    for(int i=0;i<4;++i){
+        PubI(h,"bag.change"+std::to_string(i),can(i));
+        PubI(h,"bag.mine"+std::to_string(i),same==i&&!edit.drop);
+    }
+    PubI(h,"bag.set",edit.set);PubI(h,"bag.drop",edit.drop);PubI(h,"bag.canDrop",calm&&(any||edit.drop));
     PubI(h,"bag.error",edit.blocked);
-    PubI(h,"bag.allowed",allow);
-    if(allow)PubT(h,"bag.candidate",Msg(498,70,37,'l',"FFDA57","-",std::string(ids[wanted-1])+"_Name"));
+    PubI(h,"bag.allowed",calm&&pick&&!edit.drop);
+    PubI(h,"bag.busy",!calm&&!edit.blocked);
+    if(pick)PubT(h,"bag.candidate",Msg(498,70,37,'l',"FFDA57","-",name+"_Name"));
 }
 void Loadout(const game::Mem& m, Instance& s) {
     auto h=m.h;
@@ -460,8 +499,9 @@ void Loadout(const game::Mem& m, Instance& s) {
         return l.row.empty()?Text(w,height,px,'l',l.empty&&!std::strcmp(fill,"FFF9ED")?"CFAF97":fill,fx,l.word):Msg(w,height,px,'l',fill,fx,l.row);
     };
     // Render only equipped labels. Each layout has its own canvas size.
-    auto publish=[&](std::string key,const Label& l,int w,int height,int px) {
-        PubT(h,"kk.move"+key+std::to_string(height),draw(l,w,height,px,"FFF9ED","s190900"));
+    // Names in the sizes of the pages: battle small / large / full width, a row on Character, an assist.
+    auto publish=[&](const std::string& key,const Label& l,int w,int height,int px,char align='l') {
+        PubT(h,"kk."+key,l.row.empty()?Text(w,height,px,align,l.empty?"CFAF97":"FFF9EA","o1d0b04",l.word):Msg(w,height,px,align,"FFF9EA","o1d0b04",l.row));
     };
     int lead=actorSlot("fight.hero");
     PubI(h,"kk.lead",lead);
@@ -480,15 +520,14 @@ void Loadout(const game::Mem& m, Instance& s) {
     // challenges swap it, and the save keeps the usual one. Its rows are X Y A B: flags, then the FName.
     game::U held[4]{};
     if(lead>=0)m.Read(records+0x100+lead*0x300,held);
-    if(hud&&(I(h,"fight.count")>0||I(h,"fight.enemyVisibility")==3)){
+    if(hud&&(I(h,"fight.count")>0||(I(h,"fight.enemyVisibility")==3&&!NoFoe(h)))){
         game::U shown[4]{};bool any=false;
         for(int i=0;i<4;++i){shown[i]=m.P(command.ptr+0xa44+i*0x28);any|=shown[i]!=0&&!SkillId(s,m,shown[i]).empty();}
         if(any){held[1]=shown[0];held[2]=shown[1];held[0]=shown[2];held[3]=shown[3];}
     }
     progress::Costs(s,m,held);
     QuickEdit(s,m,records,lead,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
-    Kits(s,m,records,lead);
-    int chosenFighter=int(I(h,"@flag:fighter"));
+    int chosenFighter=Chosen(h);
     const int treeActor=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead;
     touch::update(s,m,records,treeActor,chosenFighter);
     if(s.room.failed)--s.room.failed;
@@ -496,16 +535,23 @@ void Loadout(const game::Mem& m, Instance& s) {
     Numbers(s,m,records,lead,treeActor,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
     if(s.ticks%10==0||s.community.dirty){
         s.community.dirty=false;
-        int who=int(I(h,"@flag:fighter"));
+        int who=Chosen(h);
         progress::ReadProgress(s,m,records,who==1?actorSlot("fight.ally0"):who==2?actorSlot("fight.ally1"):lead);
     }
     progress::Inventory(s,m,records);
-    progress::RecoveryAction(s,m,records,lead);
+    {
+        const bool other=(chosenFighter==1||chosenFighter==2)&&treeActor>=0;
+        progress::RecoveryAction(s,m,records,other?treeActor:lead,other?chosenFighter:0);
+    }
     progress::SkillAction(s,m,records,chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead);
     EquipTree(s,m,records,chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead,chosenFighter);
     touch::publish(s,m,records,treeActor,chosenFighter);
     SkillAlert(s,m,records,lead);
     for(auto& kv:s.progressText)PubT(h,kv.first,kv.second);
+    if(auto p=h->get_text?h->get_text(h->userdata,"__page"):nullptr;p&&!std::strcmp(p,"story")){
+        for(auto& kv:s.questText)PubT(h,kv.first,kv.second);
+        for(auto& kv:s.questNumbers)PubI(h,kv.first,kv.second);
+    }
     for(auto& kv:s.progressInts)PubI(h,kv.first,kv.second);
     for(int j=0;j<4;++j){
         std::string k(1,"AXYB"[j]);
@@ -520,9 +566,8 @@ void Loadout(const game::Mem& m, Instance& s) {
             if(at!=s.costs.end()&&m.Read(at->second+0x20,kind)&&kind&&kind<6)icon=kind==1?0:kind==2?1:2;
             PubI(h,"kk.icon"+k,icon);
         }
-        for(int ht:{89,134,205,312}) publish(k,move,436,ht,32);
-        for(int ht:{124,197,388}) publish(k,move,382,ht,36);
-        publish(k,move,844,241,52);
+        publish("mvS"+k,move,456,50,31);publish("mvL"+k,move,430,62,35);publish("mvW"+k,move,800,80,50);
+        publish("rw"+k,move,470,64,30);
         int form=read(lead,0x150+8*j,true);
         PubI(h,"kk.form"+k,form);
         auto pair=form>=2?m.P(records+0x100+lead*0x300+0x150+8*j):0;
@@ -544,7 +589,7 @@ void Loadout(const game::Mem& m, Instance& s) {
         }
         std::string id=form>=2&&form<int(std::size(transformations))+2?transformations[form-2]:"";
         const auto named=describe(lead,0x150+8*j,true);
-        for(int height:{89,144})PubT(h,"kk.slotForm"+k+std::to_string(height),draw(named,436,height,33,named.empty?"A98B77":"301910","-"));
+        PubT(h,"kk.rf"+k,draw(named,264,60,26,named.empty?"B08A72":"4A2A02","-"));
         if(!revert){
             if(id=="C001A_S_SKL005")blocked|=hp<=1;
             else if(id!="C011A_S_SKL005" && id!="C001A_S_SKL018")blocked|=!(ki>0);
@@ -556,11 +601,11 @@ void Loadout(const game::Mem& m, Instance& s) {
         PubI(h,"kk.formReady"+k,s.formGlow[j]>0);
         PubI(h,"kk.blockForm"+k,blocked);
         PubI(h,"kk.revert"+k,revert);
-        for(int height:{97,204,133,276}){
-            auto color=blocked?"CEC8C2":"301910";
-            PubT(h,"kk.formLabel"+k+std::to_string(height),!pair?"":
-                revert&&id!="C001A_S_SKL018"?Text(416,height,34,'l',color,"-","Revert to base"):
-                draw(named,416,height,34,color,"-"));
+        for(auto [size,w,height,px]:{std::tuple{'S',440,60,32},std::tuple{'L',400,80,37}}){
+            auto color=blocked?"D8CFC6":revert?"0B3A52":"4A2A02";
+            PubT(h,std::string("kk.fm")+size+k,!pair?"":
+                revert&&id!="C001A_S_SKL018"?Text(w,height,px,'l',color,"-","Revert to base"):
+                draw(named,w,height,px,color,"-"));
         }
     }
     for(int i=0;i<2;++i){
@@ -573,24 +618,22 @@ void Loadout(const game::Mem& m, Instance& s) {
         s.cooldown[i]=cooling?std::max(s.cooldown[i],seconds):0;
         PubI(h,"kk.clock"+index,cooling?int(16*(1-seconds/s.cooldown[i])):0);
         PubI(h,"kk.cool"+index,cooling);
-        PubT(h,"kk.countdown"+index,cooling?Text(300,41,29,'c',"FFDA69","-","Ready in "+std::to_string(int(std::ceil(seconds)))+"s"):"");
+        PubT(h,"kk.countdown"+index,cooling?Text(320,34,22,'c',"FFE56A","o1d0b04","Ready in "+std::to_string(int(std::ceil(seconds)))+"s"):"");
         for(int j=0;j<2;++j){
             std::string key=std::string("R")+"XYAB"[2*i+j];
             int idx=read(ally,0xe0+8*j,false);
             PubI(h,"kk.skill"+key,idx);
             const auto move=describe(ally,0xe0+8*j,false);
-            publish(key,move,324,99,32);
-            publish(key,move,298,126,36);
-            publish(key,move,298,80,32);
+            publish("as"+key,move,318,46,27,'c');publish("rw"+key,move,560,64,31);
         }
     }
-    // The slot opened on the Party tab: 1-4 attacks, 5-8 transformations (X Y A B), 9-12 assists.
+    // The slot opened under Attacks: 1-4 attacks, 5-8 transformations (X Y A B), 9-12 assists.
     const int open=int(I(h,"@flag:slotPick"));
     if(open>=1&&open<=12){
         constexpr int order[]={1,2,0,3};
         const int i=(open-1)%4;
         const auto now=open<=8?describe(lead,(open>4?0x150:0)+8*order[i],open>4):describe(actorSlot(i<2?"fight.ally0":"fight.ally1"),0xe0+8*(i%2),false);
-        PubT(h,"kk.slotNow",draw(now,1090,110,open>4&&open<9?40:42,"FFF9ED","s190900"));
+        PubT(h,"kk.slotNow",draw(now,610,56,34,"FFF9ED","s190900"));
     }
     Nicks(s,m);
 }

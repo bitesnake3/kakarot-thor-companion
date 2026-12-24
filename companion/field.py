@@ -412,14 +412,14 @@ def install(widgets, asset, action, hit, go, calc):
     own(220,223,toast_box(),need_bind='kk.toastOn',scale_bind='mo')
     img([240,228,760,64],'',src_bind='kk.toast',need_bind='kk.toastOn',scale_bind='mo')
 
-    worldOn=calc('mapTravel','kk.storyId == 0 && kk.worldOpen == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
-    gameOn=calc('mapGameWorld','kk.storyId > 0 && kk.storyId < 7 && kk.fastTravel == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    worldOn=calc('mapTravel','kk.storyId < 7 && kk.worldOpen == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
     fastOn=calc('mapFastTravel','kk.storyId >= 7 && kk.fastTravel == 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
     fastOff=calc('mapNoFast','kk.storyId >= 7 && kk.worldOpen != 1 && kk.fastTravel != 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
-    worldOff=calc('mapNoTravel','kk.storyId < 7 && (kk.worldOpen != 1 || (kk.storyId > 0 && kk.fastTravel != 1)) && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
+    worldOff=calc('mapNoTravel','kk.storyId < 7 && kk.worldOpen != 1 && kk.card == 0 && kk.focusing == 0 && kk.keyOpen == 0')
     follow=calc('followHero','mapTools && kk.focusing')
-    for show,caption,color,act in [(worldOn,'World Map','FFF1D1',mod('kk.at',1)),(gameOn,'World Map','FFF1D1',travel),(fastOn,'Fast Travel','FFF1D1',travel),(fastOff,'Fast Travel','A79D93',None),(worldOff,'World Map','A79D93',None),(follow,'Follow player','FFF1D1',focus)]:
-        own(margin,802,chrome.pill(366,94) if act else chrome.slab(366,94,'#3D3834','#7A7167',round_=True),need_bind=show)
+    why=mod('kk.whyTravel')
+    for show,caption,color,act in [(worldOn,'World Map','FFF1D1',mod('kk.at',1)),(fastOn,'Fast Travel','FFF1D1',mod('kk.at',1)),(fastOff,'Fast Travel','A79D93',why),(worldOff,'World Map','A79D93',why),(follow,'Follow player','FFF1D1',focus)]:
+        own(margin,802,chrome.pill(366,94) if act!=why else chrome.slab(366,94,'#3D3834','#7A7167',round_=True),need_bind=show)
         img([margin,802,366,94],text(366,94,35,caption,color,'c'),need_bind=show)
         if act:hit([margin,802,366,94],act,caption,show)
         if show==worldOn:
@@ -450,17 +450,22 @@ def install(widgets, asset, action, hit, go, calc):
         widget['need_bind']=calc(guards.setdefault(need,'vlocal'+str(len(guards))),'kk.at <= 0'+(' && '+need if need else ''))
     active=calc('atOpen','kk.at > 0')
     img([0,0,1240,926],'',src_bind='kk.atImage',need_bind=active,y_bind='ma')
-    head=calc('atHead','kk.at > 0 && kk.at != 5 && kk.at != 6')
+    head=calc('atHead','kk.at == 2 || kk.at == 3 || kk.at == 4 || kk.at == 8')
     def tap(rect,n,gate):
         hit(rect,mod('kk.at',n),'Atlas '+str(n),gate)
     for x,w,n in [(546,251,4),(810,194,5),(1017,198,3)]:tap([x,14,w,88],n,head)
-    for i in range(12):tap([310*(i%4),120+221*(i//4),310,221],10+i,calc('atEarth','kk.at == 1'))
+    for i in range(12):tap([310*(i%4),126+211*(i//4),310,211],10+i,calc('atEarth','kk.at == 1'))
     for i in range(3):tap([413*i,220,413,410],10+i,calc('atSpace','kk.at == 7'))
     for i in range(5):tap([30,144+128*i,1180,116],10+i,calc('atList','kk.at == 2 || kk.at == 4'))
     for i in range(3):tap([30+403*i,814,374,88],30+i,head if i<2 else calc('atRight','atHead && kk.at != 3'))
-    tap([836,814,374,88],34,calc('atTrip','kk.at == 3 && kk.atTravel'))
-    tap([150,581,420,88],32,calc('atPrompt','kk.at == 5'))
-    hit([670,581,420,88],travel,'Travel','atPrompt')
+    for x,w,n in [(572,240,4),(822,176,5),(1008,216,3)]:tap([x,14,w,88],n,'kk.atMain')
+    for x,w,n in [(456,216,30),(680,206,31)]:tap([x,797,w,88],n,'kk.atMain')
+    # Fast Travel in the Demon Realm: a tap anywhere picks the closest place.
+    tap([0,126,1240,636],60,calc('atRealm','kk.at == 9'))
+    tap([20,137,250,88],35,'kk.atWorlds');tap([278,137,270,88],36,'kk.atWorlds')
+    tap([830,14,180,88],5,'atRealm');tap([1017,14,208,88],3,'kk.atAway')
+    hit([836,814,374,88],travel,'Travel',calc('atTrip','kk.at == 3 && kk.atTravel'))
+    hit([894,797,312,88],travel,'Travel here',calc('atGo','kk.at != 3 && kk.atTravel'))
     return atlas
 
 def map_rules(action,calc):

@@ -31,7 +31,7 @@ struct Motion {
 
     template<class Put,class PutF>void step(const Input& in,double ms,const Put& put,const PutF& putF){
         now=ms;const double dt=std::clamp(now-last,0.,100.);last=now;
-        const bool fight=!std::strcmp(in.page,"fight"),win=!std::strcmp(in.page,"victory"),team=!std::strcmp(in.page,"team");
+        const bool fight=!std::strcmp(in.page,"fight"),win=!std::strcmp(in.page,"victory"),team=!std::strcmp(in.page,"character")||!std::strcmp(in.page,"stats")||!std::strcmp(in.page,"know");
         auto slide=[&](const char* k,int c,double from,double length){
             double u=t(c)/length;if(u<1)put(k,int(std::lround(from*(1-out(u)))));   // before its start: parked
         };

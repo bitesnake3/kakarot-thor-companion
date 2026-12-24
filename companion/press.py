@@ -40,7 +40,7 @@ def pulse(i):
     return im.filter(ImageFilter.GaussianBlur(7))
 
 def tab(w,h):
-    im=Image.new('RGBA',(w*2,h*2));ImageDraw.Draw(im).polygon([(18,30),(w*2+14,30),(w*2-18,270),(-14,270)],(255,236,170,84))
+    im=Image.new('RGBA',(w*2,h*2));ImageDraw.Draw(im).polygon([(18,30),(w*2-4,30),(w*2-24,270),(4,270)],(255,236,170,84))
     return im.resize((w,h),Image.LANCZOS)
 
 def surface(w,h,slab,fill,edge=None,inset=0):
@@ -70,7 +70,7 @@ def install(pages,asset,text):
         based=set()
         for w in art:
             x,y,a,b=w['rect']
-            around=[h for h in hits if inside(w['rect'],h['rect']) and (h['rect'][2]*h['rect'][3]<420000 or page['id']=='victory' and y>800 and b==112)]
+            around=[h for h in hits if inside(w['rect'],h['rect']) and (h['rect'][2]*h['rect'][3]<420000 or page['id']=='victory' and y>800 and b in (102,108))]
             if not around:continue
             h=min(around,key=lambda h:h['rect'][2]*h['rect'][3]);r=h['rect']
             # A hold fills up instead; the same spot may carry a tap button under another gate.
@@ -78,7 +78,7 @@ def install(pages,asset,text):
             if not same or page['id']=='fight':continue
             n=number(same[0]);w['scale_bind']=f'qs{n}'
             cx,cy=r[0]+r[2]/2,r[1]+r[3]/2
-            if page['id']=='victory':cx,cy=620,887
+            if page['id']=='victory':cx,cy=304,890
             px,py=round(cx-x),round(cy-y)
             if abs(px-a/2)>1 or abs(py-b/2)>1:w['pivot']=[px,py]
             if a*b>=.8*r[2]*r[3] or page['id']=='victory':based.add(n)
@@ -95,7 +95,7 @@ def install(pages,asset,text):
                 # The fill goes between the surface and its label.
                 at=max(i for i,o in enumerate(out) if o['type']=='image' and o['rect']==r)
                 slab=page['id']=='community'
-                gold=not slab and page['id']!='kits'
+                gold=not slab
                 pic=surface(r[2],r[3],slab,'#ff8a1f' if gold else '#d9601a',inset=4)
                 extra={k:w[k] for k in ('hide_bind','keep_min','keep_max','x_bind','y_bind') if k in w}
                 out.insert(at+1,dict(type='bar',rect=r,bind=f'qf{n}',max_const=1000,color='#FFFF8A1F',bg='#00000000',frame=0,image=asset(pic),**extra))
@@ -103,7 +103,8 @@ def install(pages,asset,text):
             elif kind==4:done[n]=(r,False,'Equipped!')
             elif n not in based:
                 w.update(type='bar',bind=f'qf{n}',max_const=1000,bg='#00000000')
-                if r[1]==936 and r[3]==144:w['image']=asset(tab(r[2],r[3]))
+                if r[2]*r[3]>420000:w['color']='#00000000'   # a whole map: only the ring at the finger
+                elif r[1]==936 and r[3]==144:w['image']=asset(tab(r[2],r[3]))
                 elif page['id']=='fight':w['image']=asset(glow(r[2],r[3],True))
                 elif r[3]<=94:w['image']=asset(glow(r[2],r[3],False))
                 else:w.update(image=flash,fill='slice',slice=[14]*4)

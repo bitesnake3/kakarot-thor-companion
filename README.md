@@ -6,17 +6,16 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 ## What it shows
 
-- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, filter the pins, or open the World Map and travel.
-- **Items**: recovery items, meals, ingredients, materials and gifts. Use a recovery item, or change your four battle shortcuts.
-- **Party**: the leader's HP, Ki, moves and transformations. Drag or tap to change moves, change the team, and keep two loadouts.
-- **Character**: stats, Know-How and the whole Skill Tree. Hold to learn a skill, then equip it from the same panel.
-- **Story**: the current quest, substories with their rewards, and completed stories. Pin a quest to the map.
-- **Community**: all seven boards. Drag emblems, see the best placement for each, undo, and compare layouts.
+- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. Open the World Map and travel from there.
+- **Items**: recovery items, meals, ingredients, materials and gifts. Heal the leader or a support, and set the four battle shortcuts.
+- **Characters**: attacks and transformations, stats, Know-How and the whole Skill Tree, for the leader and both supports. Tap or drag to change attacks, hold to learn a skill, then equip it from the same panel.
+- **Story**: your quests with what to do, items to bring and rewards, and the finished ones. Pin a quest to the map.
+- **Community**: all seven boards. Drag members, see what each one would add, undo, and compare layouts.
 - **Battle**: opens by itself when a fight starts. The locked enemy's exact HP, and super attacks, support attacks, transformations and items as touch buttons. A Victory page shows what you earned.
 
 Signs tell you when something is waiting: a blue dot for side quests here or in another area, and a red number for skills you can afford.
 
-Moves and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, moves, items, Z Orbs and Skill Trees here too. Loadouts are not available for them, and the trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, one waiting screen is shown.
+Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and their own travel map where the game has one. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, one waiting screen is shown.
 
 ## Screenshots
 
@@ -27,11 +26,11 @@ Top: the game. Bottom: the companion on the second screen.
 The companion alone:
 
 <table>
-<tr><td align="center"><img src="screenshots/world-map.jpg" width="260" alt="World Map"><br>World Map</td><td align="center"><img src="screenshots/area-info.jpg" width="260" alt="Area details"><br>Area details</td><td align="center"><img src="screenshots/tracking.jpg" width="260" alt="Tracking a pin"><br>Tracking a pin</td></tr>
-<tr><td align="center"><img src="screenshots/items.jpg" width="260" alt="Items"><br>Items</td><td align="center"><img src="screenshots/party.jpg" width="260" alt="Party"><br>Party</td><td align="center"><img src="screenshots/loadouts.jpg" width="260" alt="Loadouts"><br>Loadouts</td></tr>
-<tr><td align="center"><img src="screenshots/skill-tree.jpg" width="260" alt="Skill Tree"><br>Skill Tree</td><td align="center"><img src="screenshots/skill-learn.jpg" width="260" alt="Learning a skill"><br>Hold to learn</td><td align="center"><img src="screenshots/story.jpg" width="260" alt="Story"><br>Story</td></tr>
-<tr><td align="center"><img src="screenshots/community.jpg" width="260" alt="Community"><br>Community</td><td align="center"><img src="screenshots/filters.jpg" width="260" alt="Map filters"><br>Map filters</td><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td></tr>
-<tr><td align="center"><img src="screenshots/dlc-map.jpg" width="260" alt="Map in DAIMA"><br>DAIMA: map</td><td align="center"><img src="screenshots/dlc-items.jpg" width="260" alt="Items in DAIMA"><br>DAIMA: items</td><td align="center"><img src="screenshots/dlc-skill-tree.jpg" width="260" alt="Skill Tree in DAIMA"><br>DAIMA: Skill Tree</td></tr>
+<tr><td align="center"><img src="screenshots/world-map.jpg" width="260" alt="World Map"><br>World Map</td><td align="center"><img src="screenshots/filters.jpg" width="260" alt="Map filters"><br>Map filters</td><td align="center"><img src="screenshots/tracking.jpg" width="260" alt="Tracking a pin"><br>Tracking a pin</td></tr>
+<tr><td align="center"><img src="screenshots/items.jpg" width="260" alt="Items"><br>Items</td><td align="center"><img src="screenshots/shortcuts.jpg" width="260" alt="Battle shortcuts"><br>Battle shortcuts</td><td align="center"><img src="screenshots/attacks.jpg" width="260" alt="Attacks"><br>Attacks</td></tr>
+<tr><td align="center"><img src="screenshots/know-how.jpg" width="260" alt="Know-How"><br>Know-How</td><td align="center"><img src="screenshots/skill-tree.jpg" width="260" alt="Skill Tree"><br>Skill Tree</td><td align="center"><img src="screenshots/skill-learn.jpg" width="260" alt="Learning a skill"><br>Learning a skill</td></tr>
+<tr><td align="center"><img src="screenshots/story.jpg" width="260" alt="A side quest"><br>A side quest</td><td align="center"><img src="screenshots/story-done.jpg" width="260" alt="Finished stories"><br>Finished stories</td><td align="center"><img src="screenshots/community.jpg" width="260" alt="Community"><br>Community</td></tr>
+<tr><td align="center"><img src="screenshots/battle-supports.jpg" width="260" alt="Supports in a fight"><br>Supports in a fight</td><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td><td align="center"><img src="screenshots/fast-travel.jpg" width="260" alt="Fast Travel in DAIMA"><br>Fast Travel in DAIMA</td></tr>
 </table>
 
 ## Requirements
@@ -41,7 +40,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.33.0 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.32.7.
+Version 1.39.1 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.37.0.
 
 ## Install
 
@@ -55,7 +54,7 @@ Version 1.33.0 was tested on the Eden Duo desktop build. The last version tried 
 
 - The package contains a layout, plain shapes drawn by the scripts in `companion/`, and a native module with the memory map for the supported game build. **It contains no game artwork, text, fonts or keys.**
 - Portraits, icons, maps, the font and all game text are read on your device from your own installed game, while it runs.
-- **This companion changes your game.** When you ask it to, it does what the game's own menus do: it spends Z Orbs to learn a skill, uses a recovery item, and changes equipped moves, loadouts, battle shortcuts and Community emblems. It writes these to the game's memory, so the game keeps them the next time it saves. Travel and changing the team go through the game's own menus.
+- **This companion changes your game.** When you ask it to, it does what the game's own menus do: it spends Z Orbs to learn a skill, uses recovery items, and changes equipped attacks and Know-How, battle shortcuts and Community boards. It writes these to the game's memory, so the game keeps them the next time it saves. Travel goes through the game's own map, which stays hidden meanwhile. The team is changed in the game's own menu.
 - While the Map tab is open, the game's small radar on the first screen is hidden. It comes back on the other tabs.
 - The battle buttons send the same controller inputs you would press.
 - Keep a backup of your save if it matters to you. Use the companion offline.

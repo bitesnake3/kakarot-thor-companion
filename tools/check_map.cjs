@@ -16,13 +16,13 @@ for(const ready of [0,1]){
     }
 }
 assert(!taps({'kk.worldOpen':0,'kk.worldReady':1}).includes('kk_at_1'));
-// The stories sold separately open the game's own World Map or Fast Travel map.
+// The stories sold separately: World Map and Fast Travel open on the bottom screen too.
 for(const story of [3,8]){
   const at={'kk.storyId':story,'kk.worldOpen':story<7?1:0};
-  assert(taps({...at,'kk.fastTravel':1}).includes('kk_world'));
-  assert(!taps({...at,'kk.fastTravel':1}).includes('kk_at_1'));
-  assert(!taps({...at,'kk.fastTravel':0}).includes('kk_world'));
+  assert(taps({...at,'kk.fastTravel':1}).includes('kk_at_1'));
+  assert(!taps({...at,'kk.fastTravel':1}).includes('kk_world'));
 }
+assert(!taps({'kk.storyId':8,'kk.worldOpen':0,'kk.fastTravel':0}).includes('kk_at_1'));
 assert(taps({'kk.worldOpen':0}).includes('kk_areaInfo'));
 for(const key of ['kk.focusing','kk.card']){
     assert(!taps({'kk.worldReady':1,[key]:1}).includes('kk_world'));
@@ -57,12 +57,14 @@ for(const hunt of [0,1])for(const card of [0,1]){
 }
 console.log('Hunt, exit, nearest and ordinary map controls verified.');
 
-for(const mode of [1,2,3,4,5,6,7,8]){
- const keys=taps({'kk.at':mode,'kk.atTravel':1,'kk.worldReady':1});
+for(const dlc of [0,1])for(const go of [0,1])for(const mode of [1,2,3,4,6,7,8,9]){
+ const keys=taps({'kk.at':mode,'kk.atTravel':go&&[1,3,7,9].includes(mode)?1:0,'kk.worldReady':1,
+  'kk.atMain':!dlc&&[1,7].includes(mode)?1:0,'kk.atAway':dlc&&[1,9].includes(mode)?1:0,'kk.atWorlds':mode===9?1:0});
  for(const k of ['kk_place','kk_key','kk_zoom_in','kk_sel','kk_areaInfo'])assert(!keys.includes(k));
- assert.equal(keys.includes('kk_world'),mode===5);
- assert.equal(keys.includes('kk_at_34'),mode===3);
- assert.equal(keys.includes('kk_at_32'),mode===5||[1,2,4,7,8].includes(mode));
+ assert.equal(keys.filter(k=>k==='kk_world').length,go&&[1,3,7,9].includes(mode)?1:0);
+ assert.equal(keys.includes('kk_at_60'),mode===9);
+ assert.equal(keys.includes('kk_at_35'),mode===9);
+ assert.equal(keys.includes('kk_at_3'),mode!==6&&!(mode===9&&!dlc)&&!(mode===7&&dlc));
  if(mode===6)assert(!keys.some(k=>k.startsWith('kk_at_')));
 }
-console.log('Atlas touch isolation, travel and single-tap dialog verified.');
+console.log('Atlas touch isolation and travel verified.');

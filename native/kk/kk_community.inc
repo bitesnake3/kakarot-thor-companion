@@ -222,7 +222,7 @@ string Detail(Instance& s,const Mem& m,int active,string key){
         put("socket"+to_string(t),Portrait(id,72));
     }
     int rank=1,lv=c.level[active];while(rank<10&&lv>=b.threshold[rank-1])++rank;
-    string status="Rank "+to_string(rank)+"    Lv. "+to_string(lv)+(rank<10?"    /    "+to_string(b.threshold[rank-1]-lv)+" to next rank":"    /    MAX");
+    string status=rank<10?to_string(b.threshold[rank-1]-lv)+" points to rank "+to_string(rank+1):"All bonuses active";
     title("notice",c.note.empty()?status:c.note,531,64,28,"FFDA57");
     // Every fighter would lower the score: say so instead of listing them as best.
     const bool better=!c.pool.empty()&&c.potential[c.pool[0]]>0;
@@ -239,7 +239,7 @@ string Detail(Instance& s,const Mem& m,int active,string key){
             int projected=1;
             while(projected<10&&lv+score>=b.threshold[projected-1])++projected;
             string delta=string(score>0?"+":"")+to_string(score);
-            title("value"+n,delta+(projected!=rank?" / Rank "+to_string(projected):std::abs(score)==1?" pt":" pts"),171,55,24,projected>rank?"FFDA57":score>0?"A5F564":score<0?"FFAB79":"FFDA57");
+            title("value"+n,delta+(projected!=rank?" / Rank "+to_string(projected):std::abs(score)==1?" pt":" pts"),171,55,24,projected>rank?"FFE12A":score>0?"D6FF9E":"FFE9C0");
         }
     }
     if(c.panel){

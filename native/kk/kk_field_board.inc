@@ -8,7 +8,7 @@ bool FieldReady(const Mem& m,U save){
        !Mem::Heap(save)||I(h,"pc.top")!=0||!Mem::Heap(I(h,"pc.field"))||
        !Mem::Heap(I(h,"ue.pawn"))||I(h,"fight.hero")!=I(h,"ue.pawn")||
        I(h,"fight.world")!=I(h,"ue.world")||I(h,"fight.count")!=0||
-       I(h,"fight.enemyVisibility")!=1||!(F(h,"fight.hp")>0))return false;
+       !NoFoe(h)||!(F(h,"fight.hp")>0))return false;
     U p=I(h,"ue.world");
     for(int offset:{0x170,0x1ed8,0x100}){
         if(!Mem::Heap(p))return false;

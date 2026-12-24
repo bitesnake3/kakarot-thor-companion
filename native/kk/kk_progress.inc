@@ -16,6 +16,7 @@ struct Reward {const char *id,*item;int num,more,zeni;};
 #include "kk_story_gen.inc"
 struct Chapter {const char *id,*title,*summary; int episode,level;};
 struct Phase {const char *id,*title,*body; int phase;};
+struct AwayQuest {int story,sub;const char *id,*title,*summary;int level;};
 struct Emblem {int serial; const char *name,*face;};
 struct Socket {int x,y,links;};
 struct Board {int leader,count,bg,threshold[9];const char* bonus[10]; Socket slots[40];};
@@ -50,6 +51,14 @@ bool HasTree(int actor){
     return have[size_t(actor)];
 }
 #include "kk_plan.inc"
+#include "kk_quests_gen.inc"
+// ATSaveGameProgress.GameProgress +0x1610: main story, the first three stories together, then one each.
+constexpr U CurrentQuest(int story){return 0x51458+(story<=0?0:story<=3?0xc:0xc*U(story-2));}
+// The quest every story ends on; the player roams freely from then on.
+bool StoryOver(const string& id){
+    for(auto last:{"DLC_03_04001","DLC_04_04001","DLC_05_03001","DLC_06_04001","DLC_07_03000","DLC_07_03001","DLC_08_03001"})if(id==last)return true;
+    return false;
+}
 void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     auto PubI=[&](auto*,string key,int value){s.progressInts[key]=value;};
     auto PubT=[&](auto*,string key,string value){s.progressText[key]=value;};
@@ -62,16 +71,26 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     auto message=[&](string key,string row,int w,int size=34){
         PubT(h,"kk."+key,row.empty()?"":Msg(w,72,size,'l',"FFF4D6","-",row));
     };
-    U live=save+0x51458;
+    // ATSaveGameProgress.GameProgress: every story sold separately has its own current quest and phase.
+    const int story=s.story.story;
+    U live=save+CurrentQuest(story);
     string main=save?Name(m,m.P(live)):"";
     int mode=flag("@flag:questView");
     std::vector<string> list;
-    auto chapter=[](const string& id)->const Chapter*{
+    static const auto away=[]{std::array<std::map<string,Chapter>,9> a;
+        for(auto& q:awayQuests)a[size_t(q.story)][q.id]={q.id,q.title,q.summary,0,q.level};return a;}();
+    auto chapter=[&](const string& id)->const Chapter*{
+        if(story>0&&story<9){auto it=away[size_t(story)].find(id);return it==away[size_t(story)].end()?nullptr:&it->second;}
+        for(auto& list:away)if(list.count(id))return nullptr;
         for(auto& c:chapters)if(c.id==id)return &c;
         return nullptr;
     };
+    auto side=[&](const string& id){return story?id.rfind("Sub_",0)==0:id.find("_MAIN_")==string::npos;};
     auto done=save?Names(m,save+0x50898):std::vector<string>{};
     bool clear=std::find(done.begin(),done.end(),"C04_EVT_MAIN_08004")!=done.end();
+    if(story>=3)clear=StoryOver(main);
+    else if(story)clear=story==2&&std::find(done.begin(),done.end(),"DLC_02_01007")!=done.end();
+    const bool over=clear&&(story||main=="C04_EVT_MAIN_08004");
     if(mode==2){
         std::map<string,int> seen;
         for(auto it=done.rbegin();it!=done.rend();++it){
@@ -87,10 +106,25 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
         if(Mem::Heap(p)&&count<=128&&count<=m.D(a+12))
             for(unsigned i=0;i<count;++i){
                 string id=Name(m,m.P(p+i*0x48));
-                if(id!=main && id.find("_MAIN_")==string::npos && chapter(id) && *chapter(id)->title)list.push_back(id);
+                if(id!=main && side(id) && chapter(id) && *chapter(id)->title && std::find(list.begin(),list.end(),id)==list.end())list.push_back(id);
             }
-    }else if(mode==0 && chapter(main) && !(clear && main=="C04_EVT_MAIN_08004"))list.push_back(main);
-    int pos=list.empty()?0:flag("@flag:questPick")%list.size();
+    }else if(mode==0 && chapter(main) && !over)list.push_back(main);
+#ifdef KK_PROBE
+    static std::map<string,int> sample;sample.clear();   // test only: "kk-quests" holds "id phase" lines that count as active
+    if(mode!=2)if(std::ifstream f("kk-quests");f.good()){string q;int ph;while(f>>q>>ph)if(chapter(q)){if(!mode&&!list.empty())break;list.push_back(q);sample[q]=ph;}}
+#endif
+    auto& jr=s.journal;
+    if(jr.pickMode!=mode){jr.pickMode=mode;jr.pick.clear();jr.choose=-1;}
+    if(int n=std::exchange(jr.choose,-1);n>=0&&n<int(list.size()))jr.pick=list[size_t(n)];
+    int pos=0;
+    for(size_t i=0;i<list.size();++i)if(list[i]==jr.pick)pos=int(i);
+    s.questText.clear();s.questNumbers.clear();
+    for(size_t i=0;i<list.size()&&i<160;++i){
+        auto q=chapter(list[i]);const string k=to_string(i);const bool on=int(i)==pos;
+        s.questNumbers["kk.qx"+k]=int(i);s.questNumbers["kk.qo"+k]=on;
+        s.questText["kk.qn"+k]=Msg(336,48,28,'l',on?"5A3A02":"FFF9EA","-",q->title);
+        s.questText["kk.ql"+k]=Text(336,32,22,'l',on?"8A5A10":"FFE98A","-",q->level>0?"Lv. "+to_string(q->level):q->episode>0?"Episode "+to_string(q->episode):mode==2?"Completed":"In progress");
+    }
     string id=list.empty()?"":list[pos];
     auto c=chapter(id);
     int phase=mode==0 && save?int(m.D(live+8)):0;
@@ -99,38 +133,44 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
         for(unsigned i=0;Mem::Heap(p) && i<std::min(128u,m.D(a+8));++i)
             if(Name(m,m.P(p+i*0x48))==id)phase=int(m.D(p+i*0x48+8));
     }
+#ifdef KK_PROBE
+    if(sample.count(id))phase=sample[id];
+#endif
     const Phase* selected=nullptr;
-    if(c)for(auto& row:phases)
-        if(row.id==id && (mode==2||row.phase<=phase) && (!selected||row.phase>selected->phase))selected=&row;
+    auto choose=[&](const Phase& row){if(row.id==id && (mode==2||row.phase<=phase) && (!selected||row.phase>selected->phase))selected=&row;};
+    if(c&&story)for(auto& row:awayPhases)choose(row);
+    else if(c)for(auto& row:phases)choose(row);
     PubI(h,"kk.quests",list.size());
     if(save&&s.ticks%5==0){
         U a=save+0x508a8,p=m.P(a);unsigned count=m.D(a+8);int subs=0;
         if(Mem::Heap(p)&&count<=128&&count<=m.D(a+12))
             for(unsigned i=0;i<count;++i){
                 string sub=Name(m,m.P(p+i*0x48));
-                subs+=sub!=main&&sub.find("_MAIN_")==string::npos&&chapter(sub)&&*chapter(sub)->title;
+                subs+=sub!=main&&side(sub)&&chapter(sub)&&*chapter(sub)->title;
             }
         s.alerts.quests=subs;
     }
-    label("episode",c?(mode==2?"Completed":mode?"In progress":"Main story")+string(c->episode>0?"   /   Episode "+to_string(c->episode):"")+(c->level>0?"     Lv. "+to_string(c->level):""):mode==1?"Substories":clear?"Free roam":"",805,31,"FFDA57");
-    if(c && *c->title)message("chapter",c->title,870,48);
-    else label("chapter",mode==1?"No active substories":mode==2?"No completed episodes":clear?"Main story complete":"No active objective",870,44);
-    message("objective",selected?selected->title:"",1024,40);
-    if(!c&&mode==1)label("objective","Visit a blue marker to start a substory.",1024,32,"FFDA57");
-    if(c&&mode==2&&!*c->summary&&!selected)label("objective","Episode complete",1024,36,"FFDA57");
+    auto put=[&](string key,int w,int ht,int size,char align,const char* color,string text){PubT(h,"kk."+key,Text(w,ht,size,align,color,"-",text));};
+    auto row=[&](string key,int w,int ht,int size,const char* color,string msg){PubT(h,"kk."+key,msg.empty()?"":Msg(w,ht,size,'l',color,"-",msg));};
+    put("qCount",200,44,26,'r',"FFE9C0",list.empty()?"":to_string(list.size()));
+    put("episode",660,44,28,'l',"FFE98A",c?(mode==2?"Completed":mode?"In progress":"Main story")+string(c->episode>0?"   /   Episode "+to_string(c->episode):"")+(c->level>0?"     Lv. "+to_string(c->level):""):mode==1?"Substories":clear?"Free roam":"");
+    if(c && *c->title)row("chapter",676,56,36,"471A07",c->title);
+    else put("chapter",676,56,36,'l',"471A07",mode==1?"No active substories":mode==2?"No completed episodes":clear?(story?"Story complete":"Main story complete"):"No active objective");
+    row("objective",660,56,32,"FFF9EA",selected?selected->title:"");
+    if(!c&&mode==1)put("objective",660,56,30,'l',"FFF9EA","Visit a blue marker to start one.");
+    if(c&&mode==2&&!*c->summary&&!selected)put("objective",660,56,32,'l',"FFF9EA","Episode complete");
     string body=mode!=2 && selected && *selected->body?selected->body:c?c->summary:"";
     if(!c && mode==0 && clear){
         std::map<string,bool> sub;
         for(auto& d:done)if(d.rfind("Sub_",0)==0&&chapter(d)&&*chapter(d)->title)sub[chapter(d)->title]=true;
-        label("objective",to_string(sub.size())+" substories completed",1024,38,"FFDA57");
+        put("objective",660,56,32,'l',"FFF9EA",to_string(sub.size())+" substories completed");
     }
     PubT(h,"kk.instructions",body.empty()?"":"module:kk:paragraph:"+body);
-    label("page",list.size()>1?to_string(pos+1)+" / "+to_string(list.size()):"",196);
 
     auto& pin=s.journal;
     if(pin.save!=save){pin={};pin.save=save;}
     if(!pin.id.empty()){
-        bool active=pin.sub?false:pin.id==main&&!(clear&&main=="C04_EVT_MAIN_08004");
+        bool active=pin.sub?false:pin.id==main&&!over;
         int current=active?int(m.D(live+8)):-1;
         if(pin.sub&&save){
             U a=save+0x508a8,p=m.P(a);
@@ -155,25 +195,28 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     };
     int rows=0;
     pin.source=0;pin.amount="";
-    for(auto& g:goals){
+    auto bring=[&](const Goal& g){
         if(pin.id==g.id&&pin.phase==g.phase&&pin.amount.empty()){
             int have=goalCount(g);
             if(have>=0)pin.amount="Bag   "+to_string(have)+" / "+to_string(g.num);
         }
-        if(mode==2||id!=g.id||g.phase!=phase||rows>=3)continue;
+        if(mode==2||id!=g.id||g.phase!=phase||rows>=3)return;
         int have=goalCount(g);
         string k=to_string(rows++);
-        message("itemGoal"+k,g.item,540,30);
-        label("itemCount"+k,have<0?"Need   "+to_string(g.num):"In bag   "+to_string(have)+" / "+to_string(g.num),334,30,have>=g.num?"B5F46B":"FFDA57");
+        row("itemGoal"+k,390,48,28,"FFF9EA",g.item);
+        put("itemCount"+k,270,48,27,'r',have>=g.num?"CFFF8E":"FFE98A",have<0?"Need   "+to_string(g.num):"In bag   "+to_string(have)+" / "+to_string(g.num));
         if(have>=0&&have<g.num&&!pin.source)pin.source=g.icon==2?5:g.icon==1?6:0;
-    }
+    };
+    if(story)for(auto& g:awayGoals)bring(g);
+    else for(auto& g:goals)bring(g);
     PubI(h,"kk.goalCount",rows);
     const Reward* reward=nullptr;
     for(auto& row:advertised)if(id==row.id){reward=&row;break;}
+    if(!reward)for(auto& row:awayRewards)if(id==row.id){reward=&row;break;}
     PubI(h,"kk.rewardOn",reward!=nullptr);
     if(reward){
-        message("rewardItem",reward->item,483,29);
-        label("rewardCount","x "+to_string(reward->num)+(reward->more?"    + "+to_string(reward->more)+" more":"")+(reward->zeni?"    "+to_string(reward->zeni)+" Zeni":""),371,27,"FFDA57");
+        row("rewardItem",390,48,28,"FFF9EA",reward->item);
+        put("rewardCount",270,48,26,'r',"FFE98A","x "+to_string(reward->num)+(reward->more?"    + "+to_string(reward->more)+" more":"")+(reward->zeni?"    "+to_string(reward->zeni)+" Zeni":""));
     }
     int pick=flag("@flag:communityView"),active=-1;
     for(int i=0;i<7;++i){
@@ -198,6 +241,8 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
             filled+=serial!=0;
         }
         PubT(h,"kk.layout",Detail(s,m,active,key));
+        PubT(h,"cm.head",Text(400,56,37,'l',"471A07","-","Rank "+to_string(rank)));
+        PubT(h,"cm.lead",Text(300,56,32,'r',"471A07","-","Level "+to_string(lv)));
         label("rank","Rank "+to_string(rank)+"     Lv. "+to_string(lv),404,41,"FFDA57");
         label("points",rank==10?"Maximum rank":to_string(b.threshold[rank-1]-lv)+" points to rank "+to_string(rank+1),404,30);
         label("members",to_string(filled)+" / "+to_string(b.count)+"   Soul Emblems",650,32);
@@ -277,16 +322,33 @@ void Costs(Instance& s,const Mem& m,const U* held){  // the four attacks in play
     if(g.Alive(m,g.skill)){
         U rows=m.P(g.skill.ptr+0x30);
         unsigned n=m.D(g.skill.ptr+0x38);
-        if(Mem::Heap(rows)&&n && n<=8192 && (rows!=s.skillRows || n!=s.skillCount)){
-            struct Row{U name,data,hash;};
-            std::vector<Row> data(n);
-            if(m.h->read_memory(m.h->userdata,rows,data.data(),n*sizeof(Row))){
-                s.costs.clear();
-                for(auto& row:data)if(row.name && Mem::Heap(row.data))s.costs[row.name]=row.data;
-                s.skillRows=rows;s.skillCount=n;
+        // The game can fill this table again in the same place, with the same number of rows but every row
+        // somewhere else (seen after a change of area on the Thor: Goku had the attacks of enemies). So the
+        // address and the count prove nothing: compare all of it twice a second.
+        if(Mem::Heap(rows)&&n && n<=8192 && (rows!=s.skillRows || n!=s.skillCount || s.skillWorld!=s.currentWorld || s.ticks-s.skillAt>=30)){
+            std::vector<U> now(size_t(n)*3);   // name, data, hash
+            if(m.h->read_memory(m.h->userdata,rows,now.data(),now.size()*sizeof(U))){
+                s.skillAt=s.ticks;s.skillWorld=s.currentWorld;
+                if(rows!=s.skillRows||now!=s.skillImage){
+                    s.costs.clear();s.skillRow.clear();
+                    for(size_t i=0;i<now.size();i+=3)if(now[i] && Mem::Heap(now[i+1]))s.costs[now[i]]=now[i+1];
+                    s.skillRows=rows;s.skillCount=n;s.skillImage=std::move(now);
+                }
             }
         }
-    }else {s.skillRows=0;s.costs.clear();}
+    }else {s.skillRows=0;s.skillImage.clear();s.costs.clear();s.skillRow.clear();}
+#ifdef KK_PROBE
+    // Test of the above: "kk-shuffle" makes the remembered rows wrong and keeps them so until it is gone.
+    if(FILE* f=std::fopen("kk-shuffle","r")){
+        std::fclose(f);
+        if(!s.costs.empty()&&s.skillImage.size()>1&&s.skillImage[1]){
+            std::vector<U> v;for(auto& e:s.costs)v.push_back(e.second);
+            size_t i=0;for(auto& e:s.costs)e.second=v[(i+++v.size()/3)%v.size()];
+            s.skillImage[1]=0;s.skillRow.clear();
+        }
+        s.skillAt=s.ticks;
+    }
+#endif
     double ki=F(m.h,"fight.ki");
     auto page=m.h->get_text?m.h->get_text(m.h->userdata,"__page"):nullptr;
     bool combat=page&&!std::strcmp(page,"fight");
@@ -297,7 +359,8 @@ void Costs(Instance& s,const Mem& m,const U* held){  // the four attacks in play
         string k(1,"AXYB"[i]);
         if(!std::isfinite(cost)||cost<0 || cost>100000)cost=0;
         PubI(m.h,"kk.cost"+k,int(std::ceil(cost)));
-        PubT(m.h,"kk.n.c"+k,Text(84,48,24,'c',"FFE1AB","-","Ki "+to_string(int(std::ceil(cost)))));
+        PubT(m.h,"kk.n.c"+k,Text(150,40,25,'l',combat&&cost>0&&ki<cost?"FF9A7E":"8FE9FF","o1d0b04",cost>0?"Ki "+to_string(int(std::ceil(cost))):""));
+        PubT(m.h,"kk.n.k"+k,Text(110,60,31,'r',"A9EEFF","s1d0b04",cost>0?to_string(int(std::ceil(cost))):""));
         bool low=cost>0 && ki<cost;
         if(!combat||low)s.readyTicks[i]=0;
         else if(s.kiLow[i])s.readyTicks[i]=26;
@@ -403,13 +466,13 @@ bool Draw(kk::Library& lib,const string& key,kk::Image& img){
             else if(!tag)text+=ch=='\n'||ch=='\r'?' ':ch;
         }
         if(text.empty())return false;
-        img={1024,210,std::vector<uint8_t>(1024*210*4)};
+        img={660,185,std::vector<uint8_t>(660*185*4)};
         for(int j=0;j<5 && !text.empty();++j){
-            auto len=text.size()>54 && j<4?text.rfind(' ',54):text.size();
+            auto len=text.size()>44 && j<4?text.rfind(' ',44):text.size();
             if(len==string::npos||!len)len=text.size();
             kk::Image line;
-            if(lib.Load(Text(1024,42,31,'l',"FFF4D6","-",text.substr(0,len)).substr(7),line) && line.w==1024 && line.h==42)
-                std::copy(line.rgba.begin(),line.rgba.end(),img.rgba.begin()+j*1024*42*4);
+            if(lib.Load(Text(660,37,28,'l',"FFE9C0","-",text.substr(0,len)).substr(7),line) && line.w==660 && line.h==37)
+                std::copy(line.rgba.begin(),line.rgba.end(),img.rgba.begin()+j*660*37*4);
             text.erase(0,len+1);
         }
         return true;

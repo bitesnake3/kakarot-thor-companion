@@ -24,7 +24,7 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
         r={};r.world=world;r.save=save;r.actor=actor;
         if(page=="victory")nav=1;
     }
-    if(actor>=0&&actor<12&&Mem::Heap(save)&&world&&F(h,"fight.hp")>0){
+    if(actor>=0&&actor<40&&Mem::Heap(save)&&world&&F(h,"fight.hp")>0){
         U addr=save+0x100+actor*0x300+0x2c8;
         if(fighting){
             if(!r.active){
@@ -46,24 +46,27 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
                     std::vector<unsigned> bag;int items=0;
                     if(!r.bag.empty()&&inventory(bag)&&bag.size()==r.bag.size())
                         for(size_t i=0;i<bag.size();++i)if(bag[i]>r.bag[i])items+=bag[i]-r.bag[i];
-                    r.reward=string(exp>r.exp?"EXP   +"+Grouped(exp-r.exp)+"      ":"")+
-                        (cash>r.cash?"Zeni   +"+Grouped(cash-r.cash)+"      ":"")+(items?"Items   +"+to_string(items):"");
-                    while(!r.reward.empty()&&r.reward.back()==' ')r.reward.pop_back();
-                    r.show=true;r.opened=false;r.pending=false;r.since=now;nav=7;
+                    r.rows.clear();
+                    if(exp>r.exp)r.rows.push_back({"EXP","+"+Grouped(exp-r.exp)});
+                    if(cash>r.cash)r.rows.push_back({"Zeni","+"+Grouped(cash-r.cash)});
+                    if(items)r.rows.push_back({"Items","+"+to_string(items)});
+#ifdef KK_PROBE
+                    if(std::ifstream("kk-win").good())r.rows={{"EXP","+209,987,123"},{"Zeni","+12,400"},{"Items","+4"}};   // test only
+#endif
+                    r.show=true;r.opened=false;r.pending=false;r.since=now;nav=6;
                 }else if(ms>=850){r.pending=false;nav=r.tab;}
             }
         }else if(r.show){
             // The page opens a tick or more after kk.nav asks for it. Until then keep asking.
             r.opened|=page=="victory";
-            if(!r.opened&&ms<600&&!I(h,"pc.top"))nav=7;
+            if(!r.opened&&ms<600&&!I(h,"pc.top"))nav=6;
             else if(r.dismiss||ms>3300||I(h,"pc.top")||page!="victory"){
                 r.show=false;if(page=="victory")nav=r.tab;
             }
         }else{
-            const string tabs[]={"live","items","team","character","story","community"};
-            for(int i=0;i<6;++i)if(page==tabs[i])r.tab=i+1;
-            if(page=="tree"||page=="know"||page=="roster")r.tab=4;
-            if(page=="kits"||page=="lineup")r.tab=3;
+            const string tabs[]={"live","items","character","story","community"};
+            for(int i=0;i<5;++i)if(page==tabs[i])r.tab=i+1;
+            if(page=="tree"||page=="know"||page=="stats")r.tab=3;
             if(page=="victory")nav=r.tab;
         }
     }
@@ -74,7 +77,13 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor){
     }
     PubI(h,"kk.nav",nav);
     if(r.show){
-        PubT(h,"kk.rewards",Text(1110,112,48,'c',"FFF4D6","-",r.reward));
-        PubI(h,"kk.remaining",nav==7?3300:std::max(0,3300-int(ms)));
+        PubI(h,"kk.vRows",int(r.rows.size()));
+        PubT(h,"kk.vLevel",Text(230,46,29,'l',"FFE98A","-","Level "+to_string(m.D(save+0x100+U(actor)*0x300+0x2c0))));
+        for(size_t i=0;i<r.rows.size();++i){
+            const auto k=to_string(i);
+            PubT(h,"kk.vl"+k,Text(170,64,32,'l',"FFE9C0","-",r.rows[i].first));
+            PubT(h,"kk.vv"+k,Text(300,64,40,'r',i?"FFF9EA":"FFE12A","o1d0b04",r.rows[i].second));
+        }
+        PubI(h,"kk.remaining",nav==6?3300:std::max(0,3300-int(ms)));
     }
 }

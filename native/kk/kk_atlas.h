@@ -23,11 +23,18 @@ struct Region {
  string main,sub;int level=0,sideLevel=0,subs=0;
 };
 struct Pin {int type,yd;double x,y;string title;};
+#include "kk_travel.inc"
+// The game's 1920x1080 Fast Travel map on the page: its left and right edge are cut off.
+inline double mapX(double x){return (x-52)*.6828;}
+inline double mapY(double y){return 125+(y-40)*.6828;}
 struct Frame {
  int mode=0,sel=0,here=-1,filter=0,page=0,dlc=0;
  bool hasMedal=false,hasMemory=false,travel=false,valid=false,known=false,open=false;
  Region area[41]{};
  vector<Pin> pins;
+ vector<int> away;       // rows of places[] of this story, sel counts in here (f.dlc)
+ vector<bool> seen;       // the save knows the place
+ int layer=1;            // Demon World shown, story 8
  vector<int> list;
  string zone;
 };
@@ -75,6 +82,8 @@ struct State {
  Frame f;
  int command=0,drive=0,timer=0,stable=0,age=0,target=-1;
  U world=0,field=0,widget=0,dialog=0,save=0;
+ int held=0,left=0;      // the pad key of a trip, held for a few ticks
+ int place=-1,tries=0;   // row of places[] a trip in a story sold separately goes to
  bool dirty=false;
  string key;unsigned serial=0;
  void close(){*this=State{};}

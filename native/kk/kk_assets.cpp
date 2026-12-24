@@ -434,13 +434,15 @@ bool Library::RenderText(const std::string& spec, Image& out) {
     const auto cps = Utf8(f[6]);
     out.w = W; out.h = H;
     out.rgba.assign(size_t(W) * H * 4, 0);
-    const int pad = fx == '-' ? 0 : 4;
-    struct G { Font* font; int glyph; bool accent=false; };
+    // 'G<colour>' is the lettering of the game's menu titles: a gradient, a cream and a dark edge.
+    const int pad = fx == '-' ? 0 : fx == 'G' ? int(px*.2f) : 4;
+    // 'n' is a centred tab name with a large first letter, gold unless the tab is selected.
+    struct G { Font* font; int glyph; bool accent=false; float size=1; };
     std::vector<G> glyphs;
     // 'q' is a left-aligned quest title with the game's highlighted keywords.
     bool accent=false,tag=false,first=false;
     std::vector<uint8_t> gold;
-    if(align=='q')gold.resize(size_t(W)*H);
+    if(align=='q'||(align=='n'&&(fill>>8)==0xFFF9EAu))gold.resize(size_t(W)*H);
     for (uint32_t cp : cps) {
         if(align=='q'){
             if(cp=='<'){tag=first=true;continue;}
@@ -456,14 +458,15 @@ bool Library::RenderText(const std::string& spec, Image& out) {
             const int gi = stbtt_FindGlyphIndex(&font->info, int(cp));
             if (gi) { g = {font.get(), gi}; break; }
         }
-        g.accent=accent;
+        g.accent=accent||(!gold.empty()&&align=='n'&&glyphs.empty());
+        if(align=='n'&&glyphs.empty())g.size=1.26f;
         glyphs.push_back(g);
     }
     // Measure in units of the primary font's em, then shrink to fit the width.
     auto measure = [&](float size) {
         float x = 0;
         for (size_t i = 0; i < glyphs.size(); ++i) {
-            const float sc = stbtt_ScaleForMappingEmToPixels(&glyphs[i].font->info, size);
+            const float sc = stbtt_ScaleForMappingEmToPixels(&glyphs[i].font->info, size*glyphs[i].size);
             int adv, lsb;
             stbtt_GetGlyphHMetrics(&glyphs[i].font->info, glyphs[i].glyph, &adv, &lsb);
             x += adv * sc;
@@ -473,17 +476,38 @@ bool Library::RenderText(const std::string& spec, Image& out) {
         return x;
     };
     float width = measure(px);
+    // Far too long for its box: two lines read better than tiny letters.
+    if (align != 'q' && align != 'n' && fx != 'G' && width > (W - 2 * pad) * 1.3f && H >= px * 1.6f) {
+        const std::string& t = f[6];
+        size_t cut = std::string::npos;
+        for (size_t i = t.find(' '); i != std::string::npos; i = t.find(' ', i + 1))
+            if (cut == std::string::npos || std::abs(int(2 * i) - int(t.size())) < std::abs(int(2 * cut) - int(t.size()))) cut = i;
+        if (cut != std::string::npos) {
+            const int size = std::min(int(px * .8f), int(H * .44f)), line = int(size * 1.12f), box = size * 3 / 2 + 2 * pad;
+            Image half[2];
+            for (int k = 0; k < 2; ++k)
+                if (!RenderText(f[0] + ":" + std::to_string(box) + ":" + std::to_string(size) + ":" + f[3] + ":" + f[4] + ":" + f[5] + ":" + (k ? t.substr(cut + 1) : t.substr(0, cut)), half[k])) return false;
+            for (int k = 0; k < 2; ++k) {
+                const int top = H / 2 - box / 2 + (k ? line - line / 2 : -(line / 2));
+                for (int y = 0; y < box; ++y) for (int x = 0; x < W; ++x) {
+                    const uint8_t* q = &half[k].rgba[(size_t(y) * W + x) * 4];
+                    if (q[3]) Blend(out, x, top + y, uint32_t(q[0]) << 24 | uint32_t(q[1]) << 16 | uint32_t(q[2]) << 8 | q[3], 1.f);
+                }
+            }
+            return true;
+        }
+    }
     if (width > W - 2 * pad && width > 0) { px *= (W - 2 * pad) / width; width = measure(px); }
     int asc, desc, gap;
     stbtt_GetFontVMetrics(&fonts_[0]->info, &asc, &desc, &gap);
     const float sc0 = stbtt_ScaleForMappingEmToPixels(&fonts_[0]->info, px);
     const float baseline = H / 2.f + (asc + desc) * sc0 / 2.f;
-    float x = align == 'c' ? (W - width) / 2.f : align == 'r' ? W - pad - width : float(pad);
+    float x = align == 'c' || align == 'n' ? (W - width) / 2.f : align == 'r' ? W - pad - width : float(pad);
     // Coverage mask of the whole line, then paint effects under the fill.
     std::vector<float> mask(size_t(W) * H, 0.f);
     for (size_t i = 0; i < glyphs.size(); ++i) {
         const auto& g = glyphs[i];
-        const float sc = stbtt_ScaleForMappingEmToPixels(&g.font->info, px);
+        const float sc = stbtt_ScaleForMappingEmToPixels(&g.font->info, px*g.size);
         int adv, lsb;
         stbtt_GetGlyphHMetrics(&g.font->info, g.glyph, &adv, &lsb);
         const float sx = x - std::floor(x);
@@ -517,10 +541,23 @@ bool Library::RenderText(const std::string& spec, Image& out) {
                         const int X = xx - dx + ox, Y = y - dy + oy;
                         if (X >= 0 && Y >= 0 && X < W && Y < H) m = std::max(m, mask[size_t(Y) * W + X]);
                     }
-                Blend(out, xx, y, !gold.empty() && !dx && !dy && !grow && gold[size_t(y)*W+xx] ? 0xFFBF30FFu : color, m);
+                Blend(out, xx, y, !gold.empty() && !dx && !dy && !grow && gold[size_t(y)*W+xx] ? (align=='n'?0xFFD91FFFu:0xFFBF30FFu) : color, m);
             }
     };
     const int ring = std::max(2, int(px / 14));
+    if (fx == 'G') {
+        paint(0, 0, std::max(3, int(px * .15f)), fxc);
+        paint(0, 0, std::max(2, int(px * .06f)), 0xFFF1CFFFu);
+        const uint32_t stop[] = {0xA32A08FFu, 0xF0702AFFu, 0xFFC98CFFu};
+        for (int y = 0; y < H; ++y) for (int xx = 0; xx < W; ++xx) if (const float m = mask[size_t(y) * W + xx]; m > 0) {
+            float t = std::clamp((float(xx) - pad + (y - H / 2.f) * .25f) / std::max(1.f, width), 0.f, 1.f);
+            const int k = t < .42f ? 0 : 1; t = k ? (t - .42f) / .58f : t / .42f;
+            uint32_t c = 255;
+            for (int b = 8; b < 32; b += 8) c |= uint32_t(std::lround(float(stop[k] >> b & 255) + t * (float(stop[k + 1] >> b & 255) - float(stop[k] >> b & 255)))) << b;
+            Blend(out, xx, y, c, m);
+        }
+        return true;
+    }
     if (fx == 'O' || fx == 's') paint(std::max(1, int(px / 18)), std::max(2, int(px / 13)), fx == 'O' ? ring : 0, fxc);
     if (fx == 'o' || fx == 'O') paint(0, 0, ring, fxc);
     paint(0, 0, 0, fill);

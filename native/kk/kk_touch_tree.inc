@@ -59,9 +59,9 @@ void update(Instance& s,const Mem& m,U save,int actor,int member){
     double zoom=F(h,"@view_zoom:skillpan",1);
     if(!isfinite(zoom)||zoom<.2||zoom>5)zoom=1;
     if(!z.reset&&z.pick<10000&&!s.equip.open&&!s.purchase.reviewing&&!z.roster){
-        double k=v.span/798;
+        double k=v.span/774;
         v.lastX=v.x+(F(h,"@view_pan_x:skillpan",0)+620/zoom-620)*k;
-        v.lastY=v.y-(F(h,"@view_pan_y:skillpan",0)+399/zoom-399)*k;
+        v.lastY=v.y-(F(h,"@view_pan_y:skillpan",0)+387/zoom-387)*k;
         v.lastSpan=clamp(v.span/zoom,240.,2200.);
     }
     auto before=z.pick;
@@ -146,7 +146,7 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
         PubI(h,k+"x",int(X(p.x)));PubI(h,k+"y",int(Y(p.y)));
         PubT(h,k+"s","module:kk:tn:"+to_string(b.state)+":"+to_string(b.icon)+":"+(p.pick==z.pick?"1":"0"));
     }
-    PubT(h,"kk.tUp",Text(294,78,30,'c',"FFF0C9","-",z.ready.empty()?"Upgrades":"Upgrades   "+to_string(z.ready.size())));
+    PubT(h,"kk.tUp",Text(240,68,27,'c',"FFF0C9","-",z.ready.empty()?"Upgrades":"Upgrades   "+to_string(z.ready.size())));
     if(z.pick==20000){
         if(z.list>=int(z.ready.size()))z.list=0;
         bool rows=!z.ready.empty();
@@ -191,7 +191,7 @@ void publish(Instance& s,const Mem& m,U save,int actor,int member){
         if(stats["kk.parents"])hint="Learn the earlier skill first";
     }else if(stats["kk.eShow"])hint=stats["kk.ePick"]?"Learned, not equipped yet":"Equipped and ready to use";
     else if(string(actual->skill).rfind("P_",0)==0)hint="Manage in Know-How";
-    else if(FormNode(*actual))hint="Manage forms in Party";
+    else if(FormNode(*actual))hint="Equip it under Attacks";
     if(s.purchase.feedback)label=s.purchase.success?"Learned!":"Not learned";
     if(s.room.failed&&!s.purchase.feedback)label="Learn in game menu";
     if(s.purchase.blocked){label="Edit unavailable";hint="Reload without saving";}

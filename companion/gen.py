@@ -8,7 +8,7 @@ import points_native
 import os
 import subprocess
 import sys
-import tempfile
+import shutil,tempfile
 import zipfile
 
 from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS,
@@ -16,13 +16,13 @@ from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS
 
 ROOT=Path(__file__).resolve().parents[1]
 TITLE='010051C0134F8000'
-VERSION='1.33.0'
+VERSION='1.39.1'
 RUNTIME=17
 OUT=ROOT/'out'
 BUILDER=Path(os.environ.get('EDEN_COMPANIONS',ROOT.parent/'eden-duo-companions'))/'tools/build_dualscreen_package.py'
 REGIONS=['East Ravine','West Area','Southeast Islands','Central Plains','Gizard Wasteland','North Mountains']
 SLOTS=[f'{p}   /   {c}' for p in ['A','B','C'] for c in ['Saiyan 02','Whis 01']]
-flags={'slot':0,**{'kit'+bank+kind:0 for bank in 'AB' for kind in ['Moves','Forms','P0','P1','P2','P3']}}
+flags={'slot':0}
 derived={}
 actions={}
 pages=[]
@@ -154,7 +154,7 @@ def start(pid,title,tab,sections=(),style='amber'):
         width=min(250,777//len(sections))
         for i,(label,dest) in enumerate(sections):
             button([1208-width*(len(sections)-i),138,width-9,80],label,dest,pid==dest)
-    menu.tabs(widgets,asset,hit,go,[0,4,2,3,1,5][tab])
+    menu.tabs(widgets,asset,hit,go,[0,3,2,2,1,4][tab])
 
 
 def end():
@@ -186,13 +186,13 @@ def map_pages():
     atlas=field.install(widgets,asset,action,hit,go,calc)
     menu.tabs(widgets,asset,hit,go,0)
     # The tab of the page already open closes whatever covers the map.
-    hit([0,936,178,144],action('mapHome',kind='module',action='kk.home'),'Map',calc('mapCovered','kk.at > 0 || kk.keyOpen || kk.card > 0'))
+    hit([0,936,186,144],action('mapHome',kind='module',action='kk.home'),'Map',calc('mapCovered','kk.at > 0 || kk.keyOpen || kk.card > 0'))
     party.tree_areas(atlas)
     party.common(calc)
     for i,pid in enumerate(menu.IDS[1:],1):
         widgets=[]
         pages.append(dict(id=pid,title=menu.TABS[i],widgets=widgets))
-        if i in (1,2,3):
+        if i<3:
             party.Screen(pid,widgets,asset,hit,go,action,calc).render()
         else:
             menu.build(i,widgets,asset,hit,go,action,calc)
@@ -482,20 +482,25 @@ def build():
     from PIL import Image
     widgets=[]
     pages.append(dict(id='victory',title='Victory',widgets=widgets))
-    bg=Image.new('RGB',(1240,1080),'#301610')
-    import math
-    for i in range(28):
-        a=i*math.pi/14
-        ImageDraw.Draw(bg).polygon([(620,444)]+[(620+1400*math.cos(t),444+1400*math.sin(t)) for t in (a,a+.11)],'#522415')
     def art(r,src,**kw):menu.image(widgets,r,src,**kw)
-    art([0,0,1240,1080],asset(bg))
-    art([460,44,319,319],'',src_bind='kk.faceBig',scale_bind='va')
-    art([108,370,1024,162],asset(chrome.slab(1024,162,'#982907')),scale_bind='vb')
-    art([150,370,940,162],field.text(940,162,82,'Victory!','FFDE51','c'),scale_bind='vb')
-    art([45,584,1150,164],asset(chrome.panel(1150,164)),scale_bind='vc')
-    art([65,608,1110,112],'',src_bind='kk.rewards',scale_bind='vc',pivot=[555,58])
-    art([255,831,730,112],asset(chrome.pill(730,112,True)),y_bind='vd')
-    art([255,831,730,112],field.text(730,112,40,'Continue','321708','c'),y_bind='vd')
+    art([0,0,1240,1080],asset(chrome.ui('victory')))
+    # The leader's own bust, large on the right, in front of the band.
+    art([440,170,900,900],'',src_bind='kk.hero',scale_bind='va')
+    art([56,62,820,190],field.text(820,190,150,'Victory!','FFFFFF','l','G120803'),rotate=-4,scale_bind='vb')
+    art([44,330,520,452],asset(chrome.panel(520,452)),scale_bind='vc')
+    art([50,336,508,60],asset(chrome.fade(508,60,chrome.ORANGE)),scale_bind='vc',pivot=[254,220])
+    art([72,336,400,58],field.text(400,58,38,'Results','471A07'),scale_bind='vc',pivot=[232,220])
+    for i in range(3):
+        g=calc('win.row'+str(i),'kk.vRows > '+str(i));y=412+80*i
+        if i%2==0:art([52,y,504,76],asset(chrome.fade(504,76,['#00000044','#00000044'])),need_bind=g)
+        art([76,y+6,170,64],'',src_bind='kk.vl'+str(i),need_bind=g)
+        art([240,y+6,300,64],'',src_bind='kk.vv'+str(i),need_bind=g)
+    art([52,642,142,142],asset(chrome.disk(94)),scale_bind='vc',pivot=[252,-86])
+    art([76,666,94,94],'',src_bind='kk.face0',scale_bind='vc',pivot=[228,-110])
+    art([196,668,340,48],'',src_bind=battle.nick('fight.who',340,48,33,'FFF9EA'))
+    art([196,714,230,46],'',src_bind='kk.vLevel')
+    art([44,836,520,108],asset(chrome.pill(520,108,True)),y_bind='vd')
+    art([44,836,520,102],field.text(520,102,42,'Continue','321708','c'),y_bind='vd')
     hit([0,0,1240,1080],action('dismissVictory',kind='module',action='kk.dismiss'),'Continue')
     widgets.append(dict(type='bar',rect=[0,1066,1240,14],bind='kk.remaining',max_const=3300,color='#FFFFDF47',bg='#FF421706',frame=0))
     for i,dest in enumerate(menu.IDS+['victory'],1):
@@ -506,6 +511,14 @@ def build():
         press.HEADER.write_text(table,encoding='utf8',newline='\n');names.write_text(battle.nick_table(),encoding='utf8',newline='\n');print('wrote',press.HEADER.name,names.name);return
     assert press.HEADER.read_text(encoding='utf8')==table and names.read_text(encoding='utf8')==battle.nick_table(),'run gen.py --press, then build the module again'
     startup.install(pages,asset,calc)
+    if (ROOT/'build/gallery.on').exists():  # test builds only: pictures of the game, drawn over the title screen
+        for page in pages:
+            for line in (ROOT/'build/gallery.txt').read_text().splitlines():
+                x,y,w_,h_,src=line.split(' ',4)
+                if src.startswith('#'):
+                    from PIL import Image as I
+                    page['widgets'].append(dict(type='image',rect=[int(x),int(y),int(w_),int(h_)],src=asset(I.new('RGB',(8,8),src)),color='#FFFFFFFF'))
+                else:page['widgets'].append(dict(type='image',rect=[int(x),int(y),int(w_),int(h_)],src='module:'+src,color='#FFFFFFFF'))
     shorten()
     # Reset behind the curtain on loss of the player, never on battle entry.
     controls['page_binds'].insert(0,dict(point='game.loaded',equals=0,when_equal=dict(page='live')))
@@ -557,7 +570,7 @@ def build():
             if w.get('src')=='' and w.get('src_bind'):w.pop('src')
     OUT.mkdir(exist_ok=True)
     (ROOT/'build').mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=ROOT/'build') as tmp:
+    with tempfile.TemporaryDirectory(dir=os.environ.get('KK_TMP') or ROOT/'build') as tmp:
         pkg=Path(tmp)/'Kakarot'
         ds=pkg/'dualscreen'
         (ds/'img').mkdir(parents=True)
@@ -583,7 +596,7 @@ def build():
         with zipfile.ZipFile(staged) as check:
             head=check.read('dualscreen/manifest.json')[:4095]
             assert head.startswith(('{"title_id":"'+TITLE+'"').encode('ascii')), 'Peanuts title header missing'
-        staged.replace(archive)
+        shutil.copyfile(staged,archive)
     print('Thor release:',archive)
     with zipfile.ZipFile(archive) as z:
         mods={'dualscreen/modules/android-arm64-v8a/010051C0134F8000.so'} if module.exists() else set()

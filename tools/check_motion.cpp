@@ -28,7 +28,7 @@ int main(){
     in.toastOn=true;in.toast="a";tick();assert(v["mo"]<800);bool over=false;for(int i=0;i<20;++i){tick();over|=has("mo")&&v["mo"]>1000;}assert(over&&!has("mo"));in.toast="b";tick();assert(has("mo"));run(400);in.toastOn=false;
     in.dot=true;tick();tick();assert(has("mq"));run(1000);assert(!has("mq"));run(5200);bool again=false;for(int i=0;i<20;++i){tick();again|=has("mq");}assert(again);in.dot=false;run(100);
     // Bars
-    in.page="team";in.hp=5000;tick();assert(hp>0&&hp<1500);run(1500);assert(hp==5000);in.hp=2000;tick();assert(hp<5000&&hp>2000);run(1500);assert(hp==2000);
+    in.page="stats";in.hp=5000;tick();assert(hp>0&&hp<1500);run(1500);assert(hp==5000);in.hp=2000;tick();assert(hp<5000&&hp>2000);run(1500);assert(hp==2000);
     // Battle: entrance, target, hits, K.O., form
     in.page="fight";in.hero=1;in.foe=9;in.health=in.top=1000;tick();assert(v["mL0"]==-660&&v["mR3"]==660&&v["hs"]<600);run(700);assert(!has("mL0")&&!has("mR4")&&!has("mI")&&!has("hs"));
     size_t calm=v.size();assert(calm==4);

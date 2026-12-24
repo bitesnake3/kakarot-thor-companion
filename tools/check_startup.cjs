@@ -25,7 +25,7 @@ for(const inputs of [player,{...player,'kk.ready':1,'fight.hero':0},battle]){
     const ws=page.widgets.filter(w=>visible(w,v));
     assert(!ws.some(splash));
     if(page.id!=='fight'&&page.id!=='victory')assert.equal(ws.filter(w=>w.on_tap&&w.rect[1]>=923&&
-        M.actions[w.on_tap].kind==='page').length,6,page.id);
+        M.actions[w.on_tap].kind==='page').length,5,page.id);
   }
 }
 for(const inputs of [player,battle,{...player,'kk.ready':1}]){

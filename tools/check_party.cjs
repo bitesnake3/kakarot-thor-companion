@@ -60,40 +60,42 @@ for(const [actor,[nodes]] of [...data.trees.entries(),...Object.entries(more).ma
 }
 assert.equal(tested,generated.length);
 const full={...solo,'fight.ally0':22,'fight.ally0Type':1,'fight.ally1':3,'fight.ally1Type':21,'kk.formA':2};
-for(const inputs of [solo,full,{...full,'fight.ally0':0}]){
- const v=view(inputs);
- for(const id of ['team','lineup','character','roster','know'])buttons(id,v);
- const slots=buttons('team',v).filter(a=>a.startsWith('pc.slotPick'));
- assert.equal(slots.length,inputs===full?12:inputs===solo?4:10);
- for(const a of slots){
-  const flags={slotPick:M.actions[a].value};
-  for(const [top,vis] of [[0,0],[1,3],[1,1]]){
-   const u=view({...inputs,'pc.top':top,'pc.topVis':vis,'kk.edit.party':Number(vis===1),'kk.edit.open':0},flags);
-   assert.equal(buttons('team',u).filter(k=>k.startsWith('pc.input')).length,0);
-  }
- }
+const slotTaps=(v)=>buttons('character',v).filter(a=>a.startsWith('pc.slotPick')).map(a=>M.actions[a].value).sort((a,b)=>a-b);
+// Attacks: the leader's four attacks and four forms, a support's two attacks. One fighter at a time.
+for(const inputs of [solo,full,{...full,'fight.ally0':0}])for(const fighter of [0,1,2]){
+ const v=view(inputs,{fighter}),who=v['pc.choice'];
+ for(const id of ['character','stats','know'])buttons(id,v);
+ assert.deepEqual(slotTaps(v),who===1?[9,10]:who===2?[11,12]:inputs===solo?[1,2,3,4]:[1,2,3,4,5,6,7,8]);
+ // Portraits switch to every other fighter there is, on each page.
+ const others=[0,1,2].filter(i=>i!==who&&(i===0||inputs['fight.ally'+(i-1)]>0));
+ for(const id of ['character','stats','know'])
+  assert.deepEqual(buttons(id,v).filter(a=>a.startsWith('pc.fighter')).map(a=>M.actions[a].value).sort(),others);
+ for(const id of ['character','stats','know','tree'])
+  assert.deepEqual(buttons(id,v).filter(a=>['go.character','go.stats','go.know','go.tree'].includes(a)).length>=4,true,id);
 }
 assert.equal(view(full,{fighter:1})['pc.choice'],1);
 assert.equal(view(solo,{fighter:1})['pc.choice'],0);
 const combat=view({...solo,'pc.top':1,'pc.topVis':1,'fight.hero':2,'fight.enemyVisibility':3,'fight.enemyMax':1700,'fight.target':3},{slotPick:1});
 assert.equal(combat['fight.active'],1);
 assert.equal(combat['pc.pad'],0);
-for(const id of ['team'])assert.ok(!buttons(id,combat).some(k=>k.startsWith('pc.input')));
+for(const id of ['character'])assert.ok(!buttons(id,combat).some(k=>k.startsWith('pc.input')));
 console.log('Verified '+tested+' tree nodes, labels, costs, loadouts, roster fallback and menu input gates.');
 
 const quick={...full,'kk.quick':1,'kk.quickMore':1,'kk.quickRemove':1,
- 'kk.quickOn0':1,'kk.quickOn1':1,'kk.quickOn2':1,'kk.quickOn3':1};
+ ...Object.fromEntries([0,1,2,3,4,5].map(i=>['kk.quickOn'+i,1]))};
 for(let slotPick=1;slotPick<=12;slotPick++){
  for(const confirm of [0,1]){
   const inputs={...quick,'kk.quickConfirm':confirm};
-  const actions=buttons('team',view(inputs,{slotPick})).filter(k=>k.startsWith('quick'));
-  assert.deepEqual(actions,confirm?['quick8','quick9']:['quick1','quick2','quick3','quick4','quick5','quick6','quick7']);
+  const all=buttons('character',view(inputs,{slotPick})),actions=all.filter(k=>k.startsWith('quick')).map(k=>Number(k.slice(5))).sort((a,b)=>a-b);
+  // The list stays open while one is chosen; nothing underneath takes a tap.
+  assert.deepEqual(actions,confirm?[1,2,3,4,5,6,8,9,10,11]:[1,2,3,4,5,6,7,10,11]);
+  assert(all.includes('pc.slotPick0')&&!all.some(k=>/^pc\.(slotPick[1-9]|fighter)|^go\.(stats|know|tree)/.test(k)));
   for(const gate of [{'pc.top':1},{'fight.enemyVisibility':3,'fight.enemyMax':1700,'fight.target':3}]){
-   assert.ok(!buttons('team',view({...inputs,...gate},{slotPick})).some(k=>k.startsWith('quick')));
+   assert.ok(!buttons('character',view({...inputs,...gate},{slotPick})).some(k=>k.startsWith('quick')));
   }
  }
 }
-assert.equal(buttons('team',view({...solo,'kk.learnedForm':1})).filter(k=>k.startsWith('pc.slotPick')).length,8);
+assert.equal(slotTaps(view({...solo,'kk.learnedForm':1})).length,8);
 const skills=require('node:fs').readFileSync('native/kk/kk_skills.inc','utf8');
 assert.ok(skills.includes('MOVE("C001A_S_SKL006_P")') && skills.includes('FORM("C001A_S_SKL018")'));
 assert.ok(!skills.includes('FORM("C001A_S_SKL006_P")'));
@@ -116,8 +118,8 @@ for(const questView of [0,1,2])for(const quests of [0,1,3])for(const source of [
   'kk.hasSource':source,'kk.onSource':0,'kk.nearby':1,'kk.onQuest':0,'kk.pinned':0},{questView});
  const a=buttons('story',v);
  assert.equal(a.includes('questPin'),questView!==2&&quests>0);
- assert.equal(a.includes('q.track'),questView!==2&&quests===1&&source!==0);
- assert.equal(a.includes('nearQuest'),quests===0);
+ assert.equal(a.includes('q.track'),questView!==2&&quests>0&&source!==0);
+ assert.equal(a.includes('nearQuest'),quests===0&&questView!==2);
 }
 for(const ready of [0,1,2]){
  const v=view({...solo,'kk.treeActor':7,'kk.pages':8,'kk.tPick':10013,'kk.pathSize':2,'kk.pathReady':ready,
@@ -165,11 +167,4 @@ for(const combo of [0,1]){
   assert.equal(active('tree',v).filter(w=>w.on_hold==='equip9').length,slot*combo);
  }
 }
-for(const saved of [0,1,2,3])for(const review of [0,1])for(const ok of [0,1]){
- const v=view({...solo,'kk.kitView':review,'kk.kitA':saved,'kk.kitB':0,'kk.kitReady':1,'kk.applyKit':ok,'kk.kitMore':1});
- const a=buttons('kits',v);
- assert.equal(a.includes('reviewKit3'),!!review&&!!ok);
- assert.equal(a.includes('kitA'),!review&&saved===1);
- assert.equal(active('kits',v).filter(w=>w.on_hold).length,review?0:2);
-}
-console.log('Combined purchase, confirmation and loadout review gates verified.');
+console.log('Combined purchase and confirmation gates verified.');

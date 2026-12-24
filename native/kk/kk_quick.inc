@@ -9,7 +9,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     auto& q=s.quick;
     int pick=int(I(h,"@flag:slotPick"));
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
-    bool team=page&&!std::strcmp(page,"team");
+    bool team=page&&!std::strcmp(page,"character");
     int src=std::exchange(s.swapFrom,0),dst=std::exchange(s.swapTo,0);
     if(src&&team&&pick==0)pick=src;
     else dst=0;
@@ -24,10 +24,8 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         }
     }
     PubI(h,"kk.learnedForm",s.learnedForm);
-    bool kits=page&&!std::strcmp(page,"kits");
     bool know=page&&!std::strcmp(page,"know");
-    if(kits)pick=1;
-    int which=int(I(h,"@flag:fighter"));
+    int which=Chosen(h);
     int who=(which==1&&ally0>=0)?1:(which==2&&ally1>=0)?2:0;
     int actor=know?(who==1?ally0:who==2?ally1:lead):pick<=8?lead:pick<=10?ally0:ally1;
     if(know)pick=int(I(h,"@flag:knowPick"));
@@ -36,7 +34,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     auto owner=U(I(h,!member?"fight.hero":member==1?"fight.ally0":"fight.ally1"));
     auto disable=[&](){q={};PubI(h,"kk.quick",0);};
     PubI(h,"kk.passEdit",0);
-    if((!team&&!know&&!kits)||!HasTree(actor)||(kits&&actor>=12)||!Mem::Heap(save)||!Mem::Heap(owner)){
+    if((!team&&!know)||!HasTree(actor)||!Mem::Heap(save)||!Mem::Heap(owner)){
         disable();return;
     }
     auto world=U(I(h,"ue.world"));
@@ -50,17 +48,21 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         for(const auto& n:nodes)if(id==n.skill&&*n.title)return n.title;
         return {};
     };
-    if(know||kits){
+    if(know){
         auto& g=s.game;
         if(!g.Alive(m,g.passive)){
-            g.passive={-1,0};s.passiveRows=0;s.passives.clear();s.passiveTitles.clear();
+            g.passive={-1,0};s.passiveRows=0;s.passiveImage.clear();s.passives.clear();s.passiveTitles.clear();
         }else{
             U p=m.P(g.passive.ptr+48);
             unsigned n=m.D(g.passive.ptr+56);
-            if(p!=s.passiveRows&&Mem::Heap(p)&&n&&n<=512){
+            if((p!=s.passiveRows||s.ticks-s.passiveAt>=30)&&Mem::Heap(p)&&n&&n<=512){   // see Costs
                 struct Row{U key,value,next;};
                 std::vector<Row> rows(n);
-                if(h->read_memory(h->userdata,p,rows.data(),n*sizeof(Row))){
+                const bool got=h->read_memory(h->userdata,p,rows.data(),n*sizeof(Row));
+                std::vector<U> now;for(auto& row:rows){now.push_back(row.key);now.push_back(row.value);}
+                if(got)s.passiveAt=s.ticks;
+                if(got&&(p!=s.passiveRows||now!=s.passiveImage)){
+                    s.passiveImage=std::move(now);
                     s.passives.clear();
                     s.passiveTitles.clear();
                     for(auto& row:rows)if(row.key&&Mem::Heap(row.value)){
@@ -72,11 +74,10 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
                 }
             }
         }
-        if(kits){disable();return;}
         for(int i=0;i<count;i++){
             U id=m.P(addr+i*8);
             auto title=id?passiveTitle(Name(m,id)):"";
-            PubT(h,"kk.pass"+to_string(i),title.empty()?Text(453,91,32,'l',"FFDA57","-",id?"Equipped":"Empty"):Msg(453,91,31,'l',"FFF4D6","-",title));
+            PubT(h,"kk.pass"+to_string(i),title.empty()?Text(300,100,27,'l',"FFDA57","-",id?"Equipped":"Empty"):Msg(300,100,27,'l',"FFF4D6","-",title));
         }
     }
     if(!FieldReady(m,save)||m.ObjName(m.P(save+16))!="ATSaveGame"||!level||level>999||
@@ -105,7 +106,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     };
     if(know) {
         auto title=passiveTitle(Name(m,current[pos]));
-        PubT(h,"kk.passCurrent",title.empty()?Text(1090,110,40,'l',"FFDA57","-","Empty"):Msg(1090,110,40,'l',"FFF4D6","-",title));
+        PubT(h,"kk.passCurrent",title.empty()?Text(610,56,34,'l',"FFDA57","-","Empty"):Msg(610,56,34,'l',"FFF4D6","-",title));
     }
     auto choices=[&](){
         std::vector<QuickPalette::Choice> list;
@@ -118,8 +119,8 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
             if(id=="C001A_S_SKL019")custom="Transcendent Kamehameha";
             if(id=="C002A_S_SKL002_LB")custom="Ultimate Rapid-Fire Ki Wave";
             if(id=="C028A_S_SKL006_LB")custom="Limit Breaker Masenko";
-            list.push_back({pair,src,custom.empty()?Msg(502,60,32,'l',"FFF6D6","-",know?passiveTitle(id):moveRow(id)):
-                Text(502,60,32,'l',"FFF6D6","-",custom)});
+            list.push_back({pair,src,custom.empty()?Msg(470,60,30,'l',"FFF6D6","s190900",know?passiveTitle(id):moveRow(id)):
+                Text(470,60,30,'l',"FFF6D6","s190900",custom)});
             return true;
         };
         for(int i=0;i<count;++i){
@@ -205,10 +206,11 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         q.choices=choices();
     }
     int cmd=std::exchange(q.request,0);
-    int pages=std::max(1,int(q.choices.size()+3)/4);
+    int pages=std::max(1,int(q.choices.size()+5)/6);
     if((cmd&&cmd!=9)||(q.statusTicks>0&&!--q.statusTicks))q.status.clear();
     if(cmd==5||cmd==6){q.page=(q.page+pages+(cmd==5?-1:1))%pages;q.selected=-1;}
-    if(cmd>=1&&cmd<=4 && q.page*4+cmd<=int(q.choices.size()))q.selected=q.page*4+cmd-1;
+    // Six rows: 1 to 4, then 10 and 11 (5 to 9 are the buttons).
+    if(cmd==10||cmd==11||(cmd>=1&&cmd<=4)){const int row=cmd>9?cmd-6:cmd-1;if(q.page*6+row<int(q.choices.size()))q.selected=q.page*6+row;}
     if(cmd==7&&current[pos])q.selected=-2;
     if(cmd==8)q.selected=-1;
     if(cmd==9&&q.selected!=-1){
@@ -232,7 +234,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
             bool verified=read(check);
             if(sent&&verified&&check==after){
                 current=q.before=after;q.choices=choices();q.page=0;
-                pages=std::max(1,int(q.choices.size()+3)/4);
+                pages=std::max(1,int(q.choices.size()+5)/6);
                 q.status=know?"Know-How updated":"Palette updated";q.statusTicks=90;
             }else{
                 if(verified&&check==after){write(current);verified=read(check);}
@@ -246,10 +248,11 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     PubI(h,"kk.quickMore",pages>1);
     PubI(h,"kk.quickRemove",current[pos]!=0);
     auto label=[&](string key,string value,int w,int height,int px){
-        PubT(h,"kk.quick"+key,Text(w,height,px,'c',"FFDA60","-",value));
+        PubT(h,"kk.quick"+key,Text(w,height,px,'l',"FFE98A","-",value));
     };
-    for(int i=0;i<4;++i){
-        int j=q.page*4+i;
+    PubI(h,"kk.quickSel",q.selected>=0?q.selected%6+1:0);
+    for(int i=0;i<6;++i){
+        int j=q.page*6+i;
         string key=to_string(i);
         bool on=j<int(q.choices.size());
         PubI(h,"kk.quickOn"+key,on);
@@ -257,22 +260,20 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         auto& c=q.choices[j];
         int slot=c.source<0?0:(support||know)?c.source+1:int(std::find(displayToSave,displayToSave+4,c.source)-displayToSave)+1;
         PubT(h,"kk.quickName"+key,c.label);
-        string hint=slot?(current[pos]&&c.id?"Swap with slot ":"Move to slot ")+to_string(current[pos]?slot:(pick-1)%count+1):"Equip";
-        if(slot&&!current[pos])hint="Move from slot "+to_string(slot);
-        PubT(h,"kk.quickHint"+key,Text(502,40,25,'l',"FFBF47","-",hint));
+        PubT(h,"kk.quickHint"+key,Text(110,60,24,'r',"FFE98A","s190900",slot?"Slot "+to_string(slot):""));
     }
-    label("Page",q.status.empty()?(know?"Know-How":support?"Support attacks":"Available skills")+string(pages>1?"     "+to_string(q.page+1)+" / "+to_string(pages):""):q.status,680,64,32);
+    PubT(h,"kk.quickPage",Text(560,46,28,'l',"FFF3B8","s190900",!q.status.empty()?q.status:(know?"Know-How":support?"Support Attacks":form?"Transformations":"Super Attacks")+string(pages>1?"    "+to_string(q.page+1)+" / "+to_string(pages):"")));
     if(q.selected!=-1){
         bool remove=q.selected==-2;
         bool swap=!remove&&q.choices[q.selected].source>=0;
-        label("Prompt",remove?"Unequip this skill?":swap?"Exchange these slots?":"Equip this skill?",510,66,32);
+        label("Prompt",remove?"This slot will be empty.":swap?"The two slots trade places.":"Goes into slot "+to_string((pick-1)%(know?8:support?2:4)+1)+".",480,50,27);
         U key=remove?current[pos]:q.choices[q.selected].id;
         string id=Name(m,key),title=know?passiveTitle(id):SkillRow(id);
         for(auto& n:nodes)if(n.actor==actor&&id==n.skill&&*n.title){title=n.title;break;}
         PubT(h,"kk.quickDesc",key?"module:kk:desc:"+title:"");
         float cost=0;
         if(!know&&!support&&s.costs.count(key))m.Read(s.costs.at(key)+0x1c,cost);
-        label("Cost",cost>0&&cost<=100000?"Ki cost   "+to_string(int(std::ceil(cost))):"",510,57,28);
-        PubT(h,"kk.quickTarget",remove?Text(502,60,32,'l',"FFDA60","-","Empty"):q.choices[q.selected].label);
+        label("Cost",cost>0&&cost<=100000?"Ki "+to_string(int(std::ceil(cost))):"",480,50,29);
+        PubT(h,"kk.quickTarget",remove?Text(470,60,30,'l',"FFF6D6","s190900","Unequip"):q.choices[q.selected].label);
     }
 }

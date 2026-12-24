@@ -71,22 +71,6 @@ TARGETS=[["Cpl001A",4,71,117,107],
 CHORDS=[a+k for a in 'LRTI' for k in 'XYAB']
 # AT_CharacterBase.CharacterType, separate from the save's character index.
 ACTORS={1:2,2:2,3:3,4:4,5:13,6:13,7:13,8:5,9:5,10:5,21:6,22:7,23:9,24:12,25:1,42:8,43:14,47:11,52:10,106:15}
-def ally_status(ws,i,x,y,tx,ty,width,visible=None,portrait_size=147):
-    prefix='fight.ally'+str(i)
-    show=dict(hide_bind=visible or 'fight.support'+str(i),keep_min=1,keep_max=1,x_bind='mL'+str(i))
-    ws.append(dict(type='image',rect=[x,y,portrait_size,portrait_size],src='',src_bind=FACES[prefix+'Who'],color='#FFFFFFFF',
-                   scale_bind='mp'+str(i),**show))
-    ws.append(dict(type='image',rect=[tx,ty,width,70],src='',src_bind=nick(prefix+'Who',width,70,33,'FFF2D5'),color='#FFFFFFFF',**show))
-    ws.append(dict(type='image',rect=[tx,ty+68,250,50],src='',src_bind='kk.n.al'+str(i),color='#FFFFFFFF',need_bind=prefix+'Valid',**show))
-
-def move_sources(width,height,size,fallback,empty='',rows=MOVES):
-    base=text(width,height,size,fallback,'FFF9ED','l','s190900')
-    # The base English message table predates these update-only rows.
-    extra={'C001A_S_SKL019':'Transcendent Kamehameha','C002A_S_SKL002_LB':'Ultimate Rapid-Fire Ki Wave','C028A_S_SKL006_LB':'Limit Breaker Masenko'}
-    return [base,text(width,height,size,empty,'CFAF97') if empty else base]+[
-        text(width,height,size,extra[row],'FFF9ED','l','s190900') if row in extra else msg(width,height,size,message(row),'FFF9ED','l','s190900') for row in rows]
-
-
 def reader(at,controller,names):
     ui=controller+['0x2c0','0x498']
     p,e=ui+['0x3c8'],ui+['0x3d0']
@@ -208,7 +192,6 @@ def burst(i):
 def install(w,asset,action,hit,calc):
     # The game opens its palette on L/R before accepting the face button.
     # A tap starts a short, bounded sequence. No input runs while idle.
-    first=len(w)
     rules=[]
     def rule(trigger,key,**args):
         rules.append(dict(flag='cmd.battle',action=action('battle.'+key,**args),every_ms=16))
@@ -280,177 +263,145 @@ def install(w,asset,action,hit,calc):
         w.append(dict(type='image',rect=r,src=src,color='#FFFFFFFF',**opt))
     def label(x,y,width,h,s,size=32,col='FFF5DC',align='l',**opt):
         image([x,y,width,h],text(width,h,size,s,col,align,'s190900'),**opt)
-    def value(x,y,width,h,k,scale=4,**opt):
-        w.append(dict(type='value',rect=[x,y,width,h],bind='fight.'+k,text_scale=scale,color='#FFFFF5D9',**opt))
-    bg=Image.new('RGBA',(1240,1080),'#24100d')
-    pen=ImageDraw.Draw(bg)
-    for i in range(24):
-        a=i*math.pi/12
-        pen.polygon([(142,100)]+[(142+1700*math.cos(z),100+1700*math.sin(z)) for z in (a,a+.126)],'#301610')
-    pen.rectangle((0,0,1240,163),'#ed6113')
-    pen.rectangle((0,0,1240,155),'#87260c')
-    image([0,0,1240,1080],asset(bg))
+    image([0,0,1240,1080],asset(chrome.ui('battle')))
+    ring=lambda r,s,**o:image([r[0]-24,r[1]-24,r[2]+48,r[3]+48],asset(s),**o)
 
-    label(240,3,460,59,'Locked on',31,'FFCB49',**gate('fight.locked'))
-    label(64,56,660,85,'No target locked',41,**gate('fight.locked',0))
-    image([38,7,174,174],'',src_bind='kk.foeFace',x_bind='hx',y_bind='hy',scale_bind='hs',**gate('fight.locked'))
-    image([236,55,550,81],'',src_bind='kk.foeName',x_bind='hn',**gate('fight.locked'))
+    # The enemy: portrait, name, health.
+    locked=gate('fight.locked')
+    image([60,48,760,90],text(760,90,46,'No target locked','FFF1CF','l','o1d0b04'),**gate('fight.locked',0))
+    ring([22,-12,190,190],chrome.disk(190,('#A64BE0','#4A1470'),'#FF4FD8'),x_bind='hx',y_bind='hy',scale_bind='hs',**locked)
+    image([22,-12,190,190],'',src_bind='kk.foeFace',x_bind='hx',y_bind='hy',scale_bind='hs',**locked)
+    image([228,4,900,70],'',src_bind='kk.foeName',x_bind='hn',**locked)
     hp=gate('fight.targetHpVisible')
+    image([224,74,980,36],asset(chrome.groove(980,36)),**hp)
+    w.append(dict(type='bar',rect=[228,78,972,28],bind='kk.damage',max_bind='fight.enemyMax',color='#FFFFC454',bg='#00000000',frame=0,**hp))
+    for shade,condition in [(('#C7FF6B','#5AD21A'),'fight.targetHpVisible'),(('#FF9A78','#E8321A'),calc('criticalTarget','fight.targetHpVisible && fight.enemy * 4 <= fight.enemyMax')),(('#FFFDE0','#FFE88A'),calc('lockPulse','fight.targetHpVisible && kk.targetPulse == 1'))]:
+        w.append(dict(type='bar',rect=[228,78,972,28],bind='kk.enemy',max_bind='fight.enemyMax',color='#FFFFFFFF',bg='#00000000',frame=0,image=asset(chrome.bar(972,28,shade)),**gate(condition)))
     for i in range(22):
-        image([1164-20*i,12,30,54],'',src_bind='kk.eh'+str(i),**hp)
-    w.append(dict(type='bar',rect=[242,141,948,26],bind='kk.damage',max_bind='fight.enemyMax',
-                  color='#FFFFC454',bg='#FF210F09',frame=0,**hp))
-    for shade,condition in [('98D23D','fight.targetHpVisible'),('FF6140',calc('criticalTarget','fight.targetHpVisible && fight.enemy * 4 <= fight.enemyMax')),('FFF4B2',calc('lockPulse','fight.targetHpVisible && kk.targetPulse == 1'))]:
-        w.append(dict(type='bar',rect=[242,141,948,26],bind='kk.enemy',max_bind='fight.enemyMax',
-                      color='#FF'+shade,bg='#00000000',frame=0,**gate(condition)))
-    def key(r,k,on,title,icon=None,big=False,row=0):
+        image([1166-21*i,108,34,54],'',src_bind='kk.eh'+str(i),**hp)
+
+    def coin(side,cell,k):
+        srcs=[f'module:kk:cn:{side}:{cell}:{i}' for i in (0,1,5)]
+        return dict(src=srcs[0],bind='fight.'+k+'Icon',src_names=srcs)
+    def key(r,k,on,title,size,row=0,area=None):
+        """One attack (L), transformation (T) or support attack (R). size: S, L or W."""
         mark=len(w)
         x,y,width,height=r
         opt=gate(on)
-        badge=(258 if big else 133) if icon is not None else 0
-        if k[0]=='T':
-            badge=99
-            tile=chrome.slab(width,height,'#ffda62','#ffb330')
-            ImageDraw.Draw(tile).polygon([(22,5),(badge,5),(badge-17,height-6),(5,height-6)],'#8c4012')
-        else:
-            tile=chrome.slab(width,height,'#693119' if badge else '#51291c','#cf8d43',badge)
-        image(r,asset(tile),**opt)
-        if badge:
-            size=63 if k[0]=='T' else 145 if big else 85
-            def symbol(cell):
-                return tex('Icon_Skill00:@%d,%d,100,100'%(cell%3*100,cell//3*100),size,size)
-            dynamic=dict(bind='fight.'+k[1]+'Icon',src_names=[symbol(c) for c in (0,1,5)]) if k[0]=='L' else {}
-            image([x+(badge-size)//2,y+(height-size)//2,size,size],symbol(icon),**dynamic,**opt)
-        left=badge+28
-        tw=width-left-34
-        if k[0]=='T':
-            dim=calc(on+'Dim',on+' && kk.blockForm'+k[1]+' == 1')
-            image(r,asset(chrome.slab(width,height,'#39373A','#777577')),**gate(dim))
-            label(x+12,y,80,height,'-',42,'B5B0AC','c',**gate(dim))
-            image([x+left,y,tw,height],'',src_bind='kk.formLabel'+k[1]+str(height),**opt)
-        else:
-            name=k[1] if k[0]=='L' else k
-            image([x+left,y,tw,height],'',src_bind='kk.move'+name+str(height),**opt)
         if k[0]=='L':
             dim=calc(on+'Dim',on+' && kk.noKi'+k[1]+' == 1')
-            disabled=chrome.slab(width,height,'#333235','#777577')
-            ImageDraw.Draw(disabled).polygon([(22,5),(badge,5),(badge-17,height-6),(5,height-6)],'#515153')
-            image(r,asset(disabled),**gate(dim))
-            image([x+left,y,tw,height],'',src_bind='kk.move'+name+str(height),**gate(dim))
-            image([x+badge//2-46,y+height//2-24,84,48],'',src_bind='kk.n.c'+k[1],**gate(dim))
-        if k[0] in 'LT':
-            glow=calc(on+'Glow',on+' && '+('kk.ready' if k[0]=='L' else 'kk.formReady')+k[1]+' == 1')
-            edge=Image.new('RGBA',(width,height))
-            ImageDraw.Draw(edge).line([(19,4),(width-5,4),(width-20,height-5),(5,height-5),(19,4)],'#fff278' if k[0]=='L' else '#fff9d9',7)
-            image(r,asset(edge),**gate(glow))
+            image(r,asset(chrome.attack(width,height)),**opt)
+            image(r,asset(chrome.attack(width,height,True)),**gate(dim))
+            side=height+4 if size=='S' else 136;top=y+(height-side)//2
+            image([x,top,side,side],**coin(side,2,k[1]),**opt)
+            image([x,top,side,side],**coin(side,0,k[1]),**gate(dim))
+            tw,th={'S':(456,50),'L':(430,62),'W':(800,80)}[size]
+            left=x+side+14;mid=y+(height-th-42)//2
+            image([left,mid,tw,th],'',src_bind='kk.mv'+size+k[1],**opt)
+            image([left+2,mid+th,150,40],'',src_bind='kk.n.c'+k[1],**opt)
+            image([x+width-300,mid+th,260,40],text(260,40,23,'Not enough Ki','FFD9C8','r','o1d0b04'),**gate(dim))
+            image(r,asset(chrome.frame(width,height,'#FFF278',7)),**gate(calc(on+'Glow',on+' && kk.ready'+k[1]+' == 1')))
+        elif k[0]=='T':
+            state=lambda n,e:calc(on+n,on+' && '+e)
+            image(r,asset(chrome.form(width,height)),**opt)
+            image(r,asset(chrome.form(width,height,'active')),**gate(state('Now','kk.revert'+k[1]+' == 1')))
+            image(r,asset(chrome.form(width,height,'off')),**gate(state('Dim','kk.blockForm'+k[1]+' == 1')))
+            tx,ty,n=chrome.tilebox(height);g=n*7//10
+            image([x+tx+(n-g)//2,y+ty+(n-g)//2,g,g],tex('Icon_Skill00:@200,0,100,100',g,g),**opt)
+            tw,th={'S':(440,60),'L':(400,80)}[size]
+            image([x+tx+n+16,y+(height-th)//2,tw,th],'',src_bind='kk.fm'+size+k[1],**opt)
+            image(r,asset(chrome.frame(width,height,'#FFFFFF',6)),**gate(state('Glow','kk.formReady'+k[1]+' == 1')))
         for q in w[mark:]:q['x_bind']=('mL' if x<300 else 'mR')+str(row)
-        hit(r,tap(k),title,calc(on+'Tap','canTap && '+on+available(k)))
-    # Keep the four personal slots at the near edge. Forms never replace
-    # attacks or assists. Compress the lower two banks only for a full team.
+        hit(area or r,tap(k),title,calc(on+'Tap','canTap && '+on+available(k)))
+    def section(y,title,condition):
+        opt=gate(calc('show'+title.replace(' ','')+str(y),condition))
+        image([26,y,1188,42],asset(chrome.section(1188)),**opt)
+        image([50,y,250,42],text(250,42,27,title,'3F1505'),**opt)
+
+    # Two supports. The game keeps their places, so a missing one leaves a gap.
     for i in range(2):
-        y=206+141*i
-        visible=f'fight.support{i}'
-        ally_status(w,i,46,y,208,y,220,visible,132)
-        frames=[]
-        for phase in range(17):
-            rim=Image.new('RGBA',(139,139))
-            pen=ImageDraw.Draw(rim)
-            pen.ellipse((3,3,135,135),outline='#51261c',width=9)
-            pen.arc((3,3,135,135),-90,-89+phase*22.4,'#71eeff',8)
-            frames.append(asset(rim))
-        image([42,y-4,139,139],frames[0],bind='kk.clock'+str(i),src_names=frames,**gate(calc('ring'+str(i),visible+' && kk.cool'+str(i)+' == 1')))
+        y=194+104*i
+        visible=f'fight.support{i}';show=gate(visible);side=f'mL{i}'
+        mark=len(w)
+        image([26,y,1188,96],asset(chrome.plate(1188,96)),**show)
+        image([150,y+5,290,42],asset(chrome.ribbon(290,42)),**show)
+        image([176,y+5,240,42],'',src_bind=nick('fight.ally'+str(i)+'Who',240,42,27,'3F1505'),**show)
+        image([176,y+49,250,40],'',src_bind='kk.n.al'+str(i),need_bind=f'fight.ally{i}Valid',**show)
+        for q in w[mark:]:q['x_bind']=side
+        pulse=dict(x_bind=side,scale_bind='mp'+str(i))
+        ring([41,y-12,106,106],chrome.disk(106),**show,**pulse)
+        frames=[asset(chrome.clock(106,n)) for n in range(17)]
+        ring([41,y-12,106,106],chrome.clock(106,0),bind='kk.clock'+str(i),src_names=frames,x_bind=side,**gate(calc('ring'+str(i),visible+' && kk.cool'+str(i)+' == 1')))
+        image([41,y-12,106,106],'',src_bind=FACES['fight.ally'+str(i)+'Who'],**show,**pulse)
         for j,k in enumerate(('XY','AB')[i]):
             on=calc('assist'+k,visible+' && fight.R'+k+'Set')
-            x=458+j*375
-            key([x,y+3,360,126],'R'+k,on,'Assist '+str(j+1),row=i)
-            waiting=gate(calc('wait'+k,on+' && kk.cool'+str(i)+' == 1'))
-            image([x,y+3,360,126],asset(chrome.slab(360,126,'#363036','#92827B')),**waiting)
-            image([x+29,y+5,298,80],'',src_bind='kk.moveR'+k+'80',**waiting)
-            image([x+30,y+77,300,41],'',src_bind='kk.countdown'+str(i),**waiting)
+            x=450+j*374;r=[x,y+9,364,76];opt=gate(on);mark=len(w)
+            image(r,asset(chrome.assist(364,76)),**opt)
+            image([x+23,y+24,318,46],'',src_bind='kk.asR'+k,**gate(calc('ready'+k,on+' && kk.cool'+str(i)+' != 1')))
+            wait=gate(calc('wait'+k,on+' && kk.cool'+str(i)+' == 1'))
+            image(r,asset(chrome.assist(364,76,True)),**wait)
+            w.append(dict(type='bar',rect=r,bind='kk.clock'+str(i),max_const=16,color='#FFFFFFFF',bg='#00000000',frame=0,image=asset(chrome.assist(364,76)),**wait))
+            image([x+23,y+12,318,46],'',src_bind='kk.asR'+k,**wait)
+            image([x+22,y+50,320,34],'',src_bind='kk.countdown'+str(i),**wait)
+            for q in w[mark:]:q['x_bind']=('mL' if j==0 else 'mR')+str(i)
+            hit([x-2,y+3,368,90],tap('R'+k),'Assist '+str(j+1),calc('assist'+k+'Tap','canTap && '+on+available('R'+k)))
+
     calc('attackCount',' + '.join('fight.'+k+'Set' for k in 'XYAB'))
     calc('formCount',' + '.join('fight.form'+k for k in 'XYAB'))
-    calc('compactTeam','fight.hasForms && fight.solo == 0')
-    calc('largeSolo','fight.solo && fight.hasForms == 0 && attackCount < 4')
-    # Leave a dedicated title band above each visible group, outside the hit boxes.
-    def section(y,title,accent,condition):
-        opt=gate(calc('show'+title.replace(' ','')+str(y),condition))
-        band=Image.new('RGBA',(1172,52))
-        draw=ImageDraw.Draw(band)
-        for left,right in [(0,398),(774,1172)]:
-            draw.rectangle((left,25,right,27),accent)
-        for x in (396,409,747,760):
-            draw.polygon([(x,36),(x+8,16),(x+15,16),(x+7,36)],accent)
-        image([32,y,1172,52],asset(band),**opt)
-        label(450,y,336,52,title,34,accent[1:],'c',**opt)
-
-    form_layouts=[(0,540,107),(1,264,143)]
-    for solo,top,step in form_layouts:
-        section(top-56,'Transformations','#FFDA62',f'fight.hasForms && fight.solo == {solo}')
-    attack_layouts=[
-        ('normal',612,219,197,'compactTeam == 0 && (fight.hasForms || fight.solo == 0)'),
-        ('compact',802,136,124,'compactTeam'),
-        ('fourSolo',264,405,388,'fight.solo && fight.hasForms == 0 && attackCount == 4')]
-    for mode,y,step,h,condition in attack_layouts:
-        group='fight.solo && fight.hasForms == 0' if mode=='fourSolo' else condition
-        section(y-56,'Super Attacks','#FFAA55',f'({group}) && attackCount > 0')
+    # Where the two banks stand: [solo][forms] = first row, step, height, size.
+    form_rows={0:(448,90,84),1:(244,112,104)}
+    attack_rows=[('compact',676,100,94,'S','fight.solo == 0 && fight.hasForms'),
+                 ('normal',452,204,192,'L','fight.solo == 0 && fight.hasForms == 0'),
+                 ('single',522,172,162,'L','fight.solo && fight.hasForms')]
+    calc('wide','fight.solo && fight.hasForms == 0')
+    for solo,(top,step,h) in form_rows.items():section(top-48,'Transformations',f'fight.hasForms && fight.solo == {solo}')
+    for mode,top,step,h,size,condition in attack_rows:section(top-48,'Super Attacks',f'({condition}) && attackCount > 0')
+    section(196,'Super Attacks','wide && attackCount > 0')
     for i,k in enumerate('XYAB'):
         title='Super attack '+str(i+1)
-        icon=[0,1,5,1][i]
         rank=' + '.join('fight.'+v+'Set' for v in 'XYAB'[:i]) or '0'
-        for j in range(min(i+1,3)):
-            on=calc(f'solo{k}{j}',f'largeSolo && fight.{k}Set && ({rank}) == {j}')
-            key([39,264+j*268,1164,241],'L'+k,on,title,icon,True,row=1+j)
-        for mode,y,step,h,condition in attack_layouts:
+        for j in range(i+1):   # alone without forms: a list over the full width, packed upward
+            on=calc(f'solo{k}{j}',f'wide && fight.{k}Set && ({rank}) == {j}')
+            key([26,244+j*156,1188,148],'L'+k,on,title,'W',row=1+j)
+        for mode,top,step,h,size,condition in attack_rows:
             on=calc(mode+k,f'({condition}) && fight.{k}Set')
-            key([32+i%2*595,y+i//2*step,577,h],'L'+k,on,title,icon,row=3+i//2)
+            key([26+i%2*600,top+i//2*step,588,h],'L'+k,on,title,size,row=3+i//2)
         # A partially equipped transformation palette packs left to right.
         # The action always uses the actual slot, even with holes in the list.
         rank=' + '.join('fight.form'+v for v in 'XYAB'[:i]) or '0'
         for j in range(i+1):
-            for solo,top,step in form_layouts:
-                for single in ([True,False] if j<2 else [False]):
-                    count='formCount <= 2' if single else 'formCount > 2'
-                    on=calc(f'form{k}_{j}_{solo}_{int(single)}',
+            for solo,(top,step,h) in form_rows.items():
+                for one in ([True,False] if j<2 else [False]):   # one or two forms: a single tall row
+                    count='formCount <= 2' if one else 'formCount > 2'
+                    on=calc(f'form{k}_{j}_{solo}_{int(one)}',
                             f'fight.solo == {solo} && fight.form{k} && {count} && ({rank}) == {j}')
-                    y=top+(0 if single else j//2*step)
-                    h=(2 if single else 1)*step-10
-                    key([32+j%2*595,y,577,h],'T'+k,on,'Form '+str(i+1),2,row=1+(0 if single else j//2))
-    label(80,440,1080,110,'No super attacks equipped',40,'FFF0C9','c',**gate(calc('emptyMoves','attackCount == 0 && fight.solo && fight.hasForms == 0')))
-    # Keep every bank in reach, with a fixed bottom item row.
-    for widget in w[first:]:
-        x,y,b,h=widget['rect']
-        if b==1240 and h==1080:continue
-        if b==h and b>=50:
-            x+=round(b*.08)
-            b=round(b*.84)
-        top=round(.83*y)
-        height=round(.83*(y+h))-top
-        if widget.get('on_tap') and height<88:
-            top-=(88-height)//2
-            height=88
-        widget['rect']=[x,top,b,height]
-    section(895,'Items','#FFDA62','fight.active')
+                    r=[26+j%2*600,top+(0 if one else j//2*step),588,step+h if one else h]
+                    key(r,'T'+k,on,'Form '+str(i+1),'L' if one else 'S',row=1+(0 if one else j//2),area=[r[0],r[1]-2,588,r[3]+4] if h<88 else None)
+    image([80,440,1080,110],text(1080,110,40,'No super attacks equipped','FFF0C9','c','o1d0b04'),**gate(calc('emptyMoves','attackCount == 0 && fight.solo && fight.hasForms == 0')))
+
+    section(878,'Items','fight.active')
     mark=len(w)
     for i,k in enumerate('AXYB'):
-        x=30+'XYAB'.index(k)*298
-        r=[x,952,286,116]
+        x=26+'XYAB'.index(k)*300
+        r=[x,928,288,134]
         slot='kk.item'+str(i)
         qty='kk.qty'+str(i)
         live=calc('itemLive'+k,qty+' > 0')
-        image(r,asset(chrome.slab(286,116,'#383335','#796E67')))
-        image(r,asset(chrome.slab(286,116,'#50271A','#F7AE55')),**gate(live))
+        image(r,asset(chrome.tile(288,134,'#7d7168',('#221c18','#1a1512'))))
+        image(r,asset(chrome.tile(288,134)),**gate(live))
         used=calc('itemPulse'+k,'kk.used'+str(i)+' > 0')
-        image(r,asset(chrome.slab(286,116,'#70401C','#FFDF58')),**gate(used))
+        image(r,asset(chrome.tile(288,134,'#FFE12A',('#7a4a12','#4a2408'))),**gate(used))
         # Low HP: the item to use turns green, with a slow pulse.
         heal=calc('healNow'+k,f'kk.heal == {i+1} && '+used+' == 0')
-        image(r,asset(chrome.slab(286,116,'#2F6B28','#A5F564')),**gate(heal))
-        image(r,asset(chrome.slab(286,116,'#4C9A3C','#F4FFC9')),**gate(calc('healPulse'+k,heal+' && kk.healPulse')))
-        label(x,952,286,116,'Empty',29,'BBAEA0','c',**gate(slot,0))
-        image([x+13,972,76,76],'',src_bind='kk.ia'+str(i))
-        image([x+87,961,184,51],'',src_bind='kk.in'+str(i))
-        image([x+92,1008,100,46],'',src_bind='kk.n.b'+str(i),**gate(calc('itemHas'+k,slot+' > 0')))
-        label(x+184,1009,76,46,'-1',29,'FFEB95','c',**gate(used))
-        label(x+166,1009,104,46,'Heal',29,'F4FFC9','c',**gate(heal))
+        image(r,asset(chrome.tile(288,134,'#A5F564',('#2F6B28','#1c4517'))),**gate(heal))
+        image(r,asset(chrome.tile(288,134,'#F4FFC9',('#4C9A3C','#2f6b28'))),**gate(calc('healPulse'+k,heal+' && kk.healPulse')))
+        label(x+112,928,170,134,'Empty',27,'B5A596','c',**gate(slot,0))
+        image([x+16,946,96,96],'',src_bind='kk.ia'+str(i))
+        image([x+114,944,166,52],'',src_bind='kk.in'+str(i))
+        has=calc('itemHas'+k,slot+' > 0')
+        image([x+122,1002,150,46],'',src_bind='kk.n.b'+str(i),**gate(has))
+        label(x+120,1002,70,46,'-1',27,'FFEB95','l',**gate(used))
+        label(x+120,1002,90,46,'Heal',27,'F4FFC9','l',**gate(heal))
         hit(r,tap('I'+k),'Use battle item '+str(i+1),calc('useItem'+k,'canTap && '+live+' && '+used+' == 0 && kk.itemWait'+str(i)+' != 1'))
     for q in w[mark:]:q['y_bind']='mI'
     # One target down, and the light of a new form over everything.

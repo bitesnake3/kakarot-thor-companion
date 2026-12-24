@@ -20,7 +20,7 @@ namespace game {using U=uint64_t;}
 """+(kk/'kk_purse.inc').read_text()+r"""
 namespace progress {}
 struct Instance {
-"""+chunk('kk_module.cpp','    struct Recap {','    int kitView')+r"""
+"""+chunk('kk_module.cpp','    struct Recap {','    int swapFrom')+r"""
  struct { int go=0; } journal;
  struct { int story=0; } story;
 };

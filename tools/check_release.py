@@ -98,19 +98,20 @@ for key,area in m['map']['areas'].items():
     assert all(l['count']==16 and l['icon_src_bind']=='kk.s{i}src' and l['kind']=='kk.s{i}b'+str(i)
                for i,l in enumerate(layers))
 # Native labels use specific layout dimensions, so a new layout needs a matching source.
-for page in ['fight','team']:
+# (kk_palette.inc). A different size here would stretch the letters.
+sizes={'kk.mvS':(456,50),'kk.mvL':(430,62),'kk.mvW':(800,80),'kk.fmS':(440,60),'kk.fmL':(400,80),'kk.asR':(318,46),'kk.rwR':(560,64),
+       'kk.rw':(470,64),'kk.rf':(264,60),'kk.n.k':(110,60),'kk.n.c':(150,40),'kk.n.al':(250,40),'kk.n.phLine':(420,34),'kk.n.pkLine':(420,34),
+       'kk.n.lv':(230,46),'kk.foeName':(900,70),'kk.countdown':(320,34),'kk.quickName':(470,60),'kk.quickTarget':(470,60),'kk.slotNow':(610,56),
+       'kk.passCurrent':(610,56),'kk.pass':(300,100),'kk.quickPage':(560,46),'kk.in':(166,52),'kk.n.b':(150,46),'kk.eh':(34,54)}
+seen=set()
+for page in ['fight','character','stats','know']:
     for w in pages[page]:
         key=w.get('src_bind','')
-        if not key.startswith('kk.move'):continue
-        width,height=w['rect'][2:]
-        if page=='fight':
-            original=next(h for h in [124,197,388,241,126,80] if key.endswith(str(h)))
-            assert abs(height-.83*original)<1
-            height=original
-        assert key.endswith(str(height))
-        assert (width,height) in {(382,124),(382,197),(382,388),(844,241),(298,126),(298,80),
-                                  (436,89),(436,134),(436,205),(436,312),(324,99)},key
-tabs = ['live', 'items', 'team', 'character', 'story', 'community']
+        name=max((k for k in sizes if re.fullmatch(re.escape(k)+r'(R?[AXYB]|[0-9]+)?',key)),key=len,default=None)
+        if name:
+            seen.add(name);assert tuple(w['rect'][2:])==sizes[name],(page,key,w['rect'])
+assert seen==set(sizes),set(sizes)-seen
+tabs = ['live', 'items', 'character', 'story', 'community']
 for page, widgets in pages.items():
     links = []
     for w in widgets:
@@ -138,8 +139,7 @@ for rule in m['enforce']:
     assert rule['flag'] not in m['persist_flags']
     if rule['action']=='route.swap':
         assert rule['flag']=='cmd.wake'
-        assert actions['route.swap']==dict(kind='flag',flag='cmd.open',value='$route.arm',enabled_bind='route.drag')
-        assert any(d['name']=='route.arm' and d['expr']=='kk.atDrive?1:kk.lineRequest' for d in m['derived'])
+        assert actions['route.swap']==dict(kind='flag',flag='cmd.open',value=1,enabled_bind='route.drag')
     elif rule['action']=='cm.sync':
         assert rule['flag']=='cmd.wake'
         assert actions['cm.sync']==dict(kind='flag',flag='cm.cursor',value='$cm.hand',enabled_bind='cm.moved')

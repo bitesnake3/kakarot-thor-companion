@@ -58,6 +58,17 @@ std::string LiveSkillRow(Instance& s,const game::Mem& m,game::U key){
     if(row.empty()||s.lib.Text(row).empty())row="-";
     return s.skillRow[key]=row;
 }
+// The record a fighter plays with, straight from its status (+0x388): right for every model, also the
+// ones that only appear in one part of the story (Gohan between two sagas). -1 without one in this save.
+int RecordSlot(const game::Mem& m,game::U records,game::U actor){
+    using U=game::U;
+    const U part=m.P(actor+0x7e8);
+    if(!game::Mem::Heap(part)||m.P(part+0xb8)!=actor)return -1;
+    const U stats=m.P(part+0xc8),at=game::Mem::Heap(stats)?m.P(stats+0x388):0,first=records+0x100;
+    if(at<first||(at-first)%0x300)return -1;
+    const U slot=(at-first)/0x300;
+    return slot<40&&m.D(at+0x2c0)>0&&m.D(at+0x2c0)<=999?int(slot):-1;
+}
 // The save record of the leader (0) or a support, -1 when unknown.
 int FighterSlot(Instance& s,const game::Mem& m,game::U records,int who){
     using U=game::U;
@@ -65,6 +76,11 @@ int FighterSlot(Instance& s,const game::Mem& m,game::U records,int who){
     const U actor=U(I(m.h,keys[who]));
     if(!game::Mem::Heap(records)||!game::Mem::Heap(actor))return -1;
     const unsigned type=m.D(actor+0x658);
+    const int record=RecordSlot(m,records,actor);
+#ifdef KK_PROBE
+    if(s.ticks%120==0)if(FILE* f=std::fopen("kk-slots.txt","a")){std::fprintf(f,"who %d type %u code %s record %d\n",who,type,FighterCode(m,actor).c_str(),record);std::fclose(f);}
+    if(FILE* f=std::fopen("kk-record","r")){std::fclose(f);return record;}   // test: nothing but the record
+#endif
     switch(type){
         case 1: case 2: return 0;
         case 3: case 4: case 5: case 6: case 7: return 1;
@@ -72,6 +88,7 @@ int FighterSlot(Instance& s,const game::Mem& m,game::U records,int who){
         case 21:return 3; case 22:return 4; case 23:return 5; case 24:return 6;
         case 25:return 7; case 42:return 8; case 43:return 9; case 47:return 10; case 52:return 11;
     }
+    if(record>=0)return record;
     auto& f=s.fighter[who];
     if(f.actor==actor&&f.type==type&&f.save==records&&s.ticks-f.at<120)return f.slot;
     f={actor,records,type,s.ticks,-1};
@@ -103,7 +120,7 @@ void Nicks(Instance& s,const game::Mem& m){
     const auto* h=m.h;
     game::U actor[3]{};
     for(int i=0;i<3;++i){actor[i]=game::U(I(h,keys[i]));if(!game::Mem::Heap(actor[i])||(i&&actor[i]==actor[0]))actor[i]=0;}
-    const int chosen=int(I(h,"@flag:fighter")),slot=int(I(h,"@flag:slotPick"));
+    const int chosen=Chosen(h),slot=int(I(h,"@flag:slotPick"));
     const auto& r=s.route;
     auto name=[&](int source)->std::string{
         int who=source<3?source:source==3?(chosen>=1&&chosen<=2&&actor[chosen]?chosen:0):source==4?(slot<=8?0:slot<=10?1:2):-1;

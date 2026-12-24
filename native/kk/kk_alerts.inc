@@ -6,6 +6,7 @@ struct Alerts {
     int skills=0,actor=-1,age=0;       // leader's skills that can be bought right now
     U save=0;
     int quests=0,questHold=0;          // substories in progress, blue marker seen lately
+    std::array<int,20> subs{};         // and how many
     unsigned areas=0;                  // areas with a substory, see substoryAreas
     std::array<U,6> seen{};
     bool subsOnly=false,openSubs=false;

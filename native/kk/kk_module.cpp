@@ -176,17 +176,19 @@ struct CommunityState {
     }
 };
 #include "kk_radar.inc"
+#include "kk_veil.inc"
+#include "kk_shortcuts.inc"
 // Only open a destination from the field. No input is sent inside the
 // item list or skill tree. Never retry Select if the game doesn't respond.
 struct OpenMenu {
     int goal=0,step=0,age=0,stable=0;
-    bool finished=false,leaving=false;
+    bool finished=false,leaving=false,locked=false;  // locked: the story does not let the lineup change
     game::U world=0,actor=0,top=0;
     // Party changes run through the game's own picker. Never write actor pointers
     // or the saved lineup. Match every cursor transition before the next pulse.
     using U=game::U;
     U widget=0,rows=0;
-    int count=0,cursor=0,slotCursor=0,choice=-1,command=0,routeGoal=0,redirect=-1,dragSource=0;
+    int count=0,cursor=0,previous=-1,slotCursor=0,choice=-1,command=0,routeGoal=0,redirect=-1,dragSource=0;
     U intended=0;
     bool join(int target,int index){
         if(step!=5||command||choice!=-1||target<0||target>2||index<1||index>12)return false;
@@ -303,6 +305,16 @@ struct OpenMenu {
                 if(mode)return stop();
                 if(int(slot)!=slotCursor){stable=0;return 0;}
                 if(++stable<(slotCursor?18:46))return 0;
+                // "Cannot Edit" on every fighter in the list: nothing can be chosen here. Close the menu again.
+                if(!slotCursor){
+                    std::array<U,13> list{};
+                    const U at=m.P(widget+0x4e0);const int n=int(m.D(widget+0x4e8));
+                    if(game::Mem::Heap(at)&&n>0&&n<=13&&h->read_memory(h->userdata,at,list.data(),n*8)){
+                        int fighters=0,open=0;
+                        for(int i=0;i<n;++i)if(unsigned(list[i])){++fighters;if(!(list[i]>>32))++open;}
+                        if(fighters&&!open){locked=true;return advance(8,5);}
+                    }
+                }
                 if(int(slot)>target){--slotCursor;return advance(3,6);}
                 if(int(slot)<target){++slotCursor;return advance(3,2);}
                 return advance(4,3);
@@ -317,7 +329,31 @@ struct OpenMenu {
                 }
                 return advance(8,5);
             }
-            if(!mode){if(step!=4)return stop();stable=0;return 0;}
+            // While the player chooses on the bottom screen the hidden menu waits one step back, with no list open:
+            // there a stray A only opens the list. In the list it would put the fighter under the cursor in the party.
+            if(step==10){
+                if(mode){stable=0;return 0;}
+                if(++stable<15)return 0;
+                return advance(5,0);
+            }
+            if(step==5){
+                if(mode)return stop();
+                age=0;
+                if(command==15)return advance(9,0);
+                if(command!=16)return 0;
+                if(!option(choice))return stop();
+                return advance(11,3);
+            }
+            if(!mode){
+                if(step!=4&&step!=11)return stop();
+                if(step==4&&age>150){locked=true;return advance(8,5);}  // this slot does not open
+                stable=0;return 0;
+            }
+            if(step==11){
+                if(++stable<30)return 0;
+                rows=m.P(widget+0x4e0);cursor=int(row);
+                return advance(6,0);
+            }
             if(step==4){
                 if(++stable<30)return 0;
                 rows=m.P(widget+0x4e0);count=int(m.D(widget+0x4e8));
@@ -328,28 +364,25 @@ struct OpenMenu {
                     int found=-1;
                     for(int j=0;j<count;++j)if(option(j)&&roster[j]==intended)found=found==-1?j:-2;
                     command=found>=0?16:15;choice=found>=0?found:-1;intended=0;
+                    return found>=0?advance(6,0):advance(9,5);
                 }
-                return advance(5,0);
+                return advance(10,5);
             }
             std::array<U,13> live{};
             if(m.P(widget+0x4e0)!=rows||int(m.D(widget+0x4e8))!=count||
                !h->read_memory(h->userdata,rows,live.data(),count*8)||live!=roster)return stop();
-            if(step==5){
-                if(int(row)!=cursor)return stop();
-                age=0;
-                if(command==15)return advance(9,5);
-                if(command!=16)return 0;
-                if(!option(choice))return stop();
-                return advance(6,0);
-            }
             if(step!=6||!option(choice))return stop();
             if(int(row)!=cursor){
-                if(int(row)!=(cursor+count-1)%count)return stop();
+                if(int(row)!=previous)return stop();
                 stable=0;return 0;
             }
-            if(++stable<15)return 0;
+            if(++stable<8)return 0;
             if(cursor==choice)return advance(7,3);
-            cursor=(cursor+1)%count;return advance(6,2);
+            // The list wraps round: go the short way.
+            previous=cursor;
+            const bool down=(choice-cursor+count)%count<=count/2;
+            cursor=(cursor+(down?1:count-1))%count;
+            return advance(6,down?2:6);
         }
         if(step==3){
             if(goal!=3)return stop();
@@ -379,7 +412,7 @@ struct QuickPalette {
     std::vector<Choice> choices;
     std::string status;
     bool tap(int cmd){
-        if(!base||request||cmd<1||cmd>9)return false;
+        if(!base||request||cmd<1||cmd>11)return false;
         request=cmd;return true;
     }
 };
@@ -443,9 +476,9 @@ struct Recovery {
     struct Snapshot {
         U world=0,pawn=0,save=0,life=0,display=0,status=0;
         unsigned hp=0,maximum=0,bonus=0;
-        int purse=0,slot=0;unsigned count=0;  // whose bag, which item in it, how many
+        int who=0,purse=0,slot=0;unsigned count=0;  // whose bag, which item in it, how many
         bool operator==(const Snapshot& o)const{
-            return world==o.world&&pawn==o.pawn&&save==o.save&&life==o.life&&display==o.display&&
+            return world==o.world&&pawn==o.pawn&&who==o.who&&save==o.save&&life==o.life&&display==o.display&&
                 status==o.status&&hp==o.hp&&maximum==o.maximum&&bonus==o.bonus&&purse==o.purse&&slot==o.slot&&count==o.count;
         }
     } quote;
@@ -467,17 +500,13 @@ struct Instance {
         int actor=-1,tab=1;
         bool valid=false,active=false,engaged=false,show=false,opened=false,dismiss=false,pending=false;
         std::chrono::steady_clock::time_point since{};
-        std::string reward;
+        std::vector<std::pair<std::string,std::string>> rows;   // what a win brought: label, amount
         std::vector<unsigned> bag;
     } recap;
     double cooldown[2]{};
     int formGlow[4]{};
     game::U blockedForm[4]{};
-    int kitView=0,kitOffset=0;
-    game::U kitBase=0;
-    std::array<game::U,16> kitBefore{},kitAfter{};
-    int swapFrom=0,swapTo=0,kitRequest=0,kitTicks=0;
-    std::string kitStatus;
+    int swapFrom=0,swapTo=0;
     game::U lastTarget=0;
     double hpTrail=0;
     int lineRequest=0,lineAge=0,targetPulse=0,readyTicks[4]{};
@@ -488,18 +517,21 @@ struct Instance {
         std::string id,caption,shown,amount;
         int seen=0,phase=0,source=0,request=0;
         bool sub=false,toggle=false;
+        std::string pick;int pickMode=-1,choose=-1;   // quest shown on Story, from the list on its left
         int go=0;  // ticks left to open the Map tab after pinning or tracking from Story
     } journal;
     bool focusing=false,storyJump=false,focusedLast=false;
     int pulses=0;
     struct {
-        int command=0,target=0,pick=0,prev=0;
-        game::U save=0,buf=0;
-        unsigned stock=0,oldQty=0;
-        bool blocked=false;
+        int command=0,set=0,age=0;
+        bool drop=false,blocked=false;   // drop: a tap empties the slot
     } bagEdit;
+    Shortcuts shortcuts;
+    bool fastOpen=false;game::U fastWorld=0;
     int bagGroup=-1,bagPick=0;
     bool bagDirty=true;
+    std::map<std::string,std::string> questText;   // list on the Story page, published only there
+    std::map<std::string,int> questNumbers;
     std::map<std::string,std::string> bagText;
     std::map<std::string,int> bagNumbers;
     Recovery recovery;
@@ -519,6 +551,8 @@ struct Instance {
     TouchTree touch;
     TreePurchase purchase;
     OpenMenu route;
+    int partyNotice=0;
+    MenuVeil veil;
     QuickPalette quick;
     std::map<game::U,game::U> passives;
     std::map<std::string,std::string> passiveTitles;
@@ -548,7 +582,9 @@ struct Instance {
     CommunityState community;
     std::map<std::string,std::string> progressText;
     std::map<std::string,int> progressInts;
-    game::U skillRows=0; unsigned skillCount=0; std::map<game::U,game::U> costs;
+    game::U skillRows=0; unsigned skillCount=0; std::vector<game::U> skillImage,passiveImage;  // the tables as last read, see Costs
+    unsigned skillAt=0,passiveAt=0; game::U skillWorld=0;
+    std::map<game::U,game::U> costs;
     std::mutex mu;                  // guards lib (load_image runs on the asset worker)
     kk::Library lib;
     bool opened = false;
@@ -648,6 +684,7 @@ void Destroy(void* p) {
     if(s&&s->questHud.slate)s->questHud.Update(s->game,{&s->sampleHost,s->sampleHost.main_base},false);
     if(s){
         const game::Mem mem{&s->sampleHost,s->sampleHost.main_base};
+        s->veil.Off(mem);
         if(s->worldCanvas.slate)s->worldCanvas.set(mem,s->game);
         if(s->titleCanvas.slate)s->titleCanvas.set(mem,s->game);
         if(s->hintsCanvas.slate)s->hintsCanvas.set(mem,s->game);
@@ -660,6 +697,19 @@ double F(const EdenDsmodHostApi* h, const char* name, double def = NAN) {
     return h->get_f64 ? h->get_f64(h->userdata, name, def) : def;
 }
 int64_t I(const EdenDsmodHostApi* h, const char* name) { return h->get_i64 ? h->get_i64(h->userdata, name, -1) : -1; }
+// The enemy gauge of a new area counts as shown until the first fight there, with nobody in it.
+bool NoFoe(const EdenDsmodHostApi* h){
+    const auto shown=I(h,"fight.enemyVisibility");
+    return shown==1||(shown==3&&I(h,"fight.count")==0&&I(h,"fight.target")==0&&F(h,"fight.enemyMax")==0);
+}
+// The fighter whose pages are shown: 0 the leader, 1 and 2 the supports. The choice outlives the support it
+// was made for (a new part of the story, an intermission), and then the leader counts, as pc.choice in party.py does.
+int Chosen(const EdenDsmodHostApi* h){
+    const int w=int(I(h,"@flag:fighter"));
+    if(w!=1&&w!=2)return 0;
+    const auto ally=I(h,w==1?"fight.ally0":"fight.ally1");
+    return ally>0&&ally!=I(h,"fight.hero")?w:0;
+}
 void PubI(const EdenDsmodHostApi* h, const std::string& n, int64_t v) { h->publish_i64(h->userdata, n.c_str(), v); }
 void PubF(const EdenDsmodHostApi* h, const std::string& n, double v) { h->publish_f64(h->userdata, n.c_str(), v); }
 void PubT(const EdenDsmodHostApi* h, const std::string& n, const std::string& v) { h->publish_text(h->userdata, n.c_str(), v.c_str()); }
@@ -720,6 +770,7 @@ int PickMap(const std::string& row, int area, int story) {
 }
 
 #include "kk_balls.inc"
+#include "kk_look.inc"
 #include "kk_progress.inc"
 #include "kk_palette.inc"
 #include "kk_objective.inc"
@@ -755,7 +806,7 @@ void PressSample(Instance& s,const EdenDsmodHostApi* h){
     in.balls=unsigned(s.balls);
     in.hero=game::U(std::max<int64_t>(0,I(h,"fight.hero")));
     in.foe=I(h,"fight.enemyVisibility")==3?game::U(std::max<int64_t>(0,I(h,"fight.target"))):0;
-    in.health=in.foe?s.foeHealth>=0?s.foeHealth:F(h,"fight.enemy",-1):-1;in.top=F(h,"fight.enemyMax",0);in.hp=F(h,"fight.hp",0);in.ki=F(h,"fight.ki",0);
+    in.health=in.foe?s.foeHealth>=0?s.foeHealth:F(h,"fight.enemy",-1):-1;in.top=F(h,"fight.enemyMax",0);in.hp=double(I(h,"kk.pHp"));in.ki=double(I(h,"kk.pKi"));
     if(!(in.health>=0&&in.health<=in.top))in.health=-1;
     if(!(in.hp>0))in.hp=0;if(!(in.ki>0))in.ki=0;
     in.cool[0]=yes("kk.cool0");in.cool[1]=yes("kk.cool1");
@@ -907,7 +958,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     const bool live = map >= 0;
     const char* page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
     bool viewing=live && !s->story.cinematic && page && !std::strcmp(page,"live") && I(h,"__aux_present")!=0 &&
-        I(h,"pc.top")==0 && I(h,"fight.count")<=0 && I(h,"fight.enemyVisibility")!=3;
+        I(h,"pc.top")==0 && I(h,"fight.count")<=0 && (I(h,"fight.enemyVisibility")!=3||NoFoe(h));
     s->radar.Update(s->game,mem,viewing);
 
     PubI(h,"kk.radarHidden",s->radar.slate!=0);
@@ -938,23 +989,26 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     if(s->atlas.f.open!=worldOpen){s->atlas.f.open=worldOpen;s->atlas.dirty=true;}
     bool safe=mapPage&&worldOpen&&s->destinations&&s->game.ok&&world==s->currentWorld&&
         game::Mem::Heap(world)&&game::Mem::Heap(manager)&&mem.P(manager+32)==field&&
-        I(h,"pc.top")==0&&I(h,"fight.count")==0&&I(h,"fight.enemyVisibility")==1&&
+        I(h,"pc.top")==0&&I(h,"fight.count")==0&&NoFoe(h)&&
         I(h,"fight.hero")==I(h,"ue.pawn")&&F(h,"fight.hp")>0&&(!I(h,"@flag:cmd.open")||(s->atlas.drive&&I(h,"@flag:cmd.open")==1));
     bool available=safe&&(state==1||state==4)&&!s->placing&&!s->key_open;
     // The stories sold separately travel on the game's own map: the World Map, or Fast Travel in the Demon Realm.
-    const bool demon=(s->story.story>=7?!worldOpen:s->story.story>0&&worldOpen)&&mapPage&&s->game.ok&&world==s->currentWorld&&
+    const bool demon=(s->story.story>=7?!worldOpen&&atlas::fastOpen(*s,mem,world):s->story.story>0&&worldOpen)&&mapPage&&s->game.ok&&world==s->currentWorld&&
         game::Mem::Heap(world)&&game::Mem::Heap(manager)&&mem.P(manager+32)==field&&I(h,"pc.top")==0&&
-        I(h,"fight.count")==0&&F(h,"fight.hp")>0&&!I(h,"@flag:cmd.open")&&!s->placing&&!s->key_open;
+        I(h,"fight.count")==0&&F(h,"fight.hp")>0&&(!I(h,"@flag:cmd.open")||(s->atlas.drive&&I(h,"@flag:cmd.open")==1))&&!s->placing&&!s->key_open;
     PubI(h,"kk.fastTravel",demon&&(state==1||state==4||s->worldStep==1));
     auto& at=s->atlas;
-    bool starting=available&&at.f.mode==5&&at.f.travel&&travel>220&&at.field==field&&at.world==world&&
-        !s->story.cinematic&&!s->worldStep&&atlas::idleDialog(mem,world);
-    const bool fast=demon&&(state==1||state==4)&&travel>220&&!s->story.cinematic&&!s->worldStep&&atlas::idleDialog(mem,world);
-    if(at.f.mode==5&&travel>220&&!starting){at.f.mode=3;at.f.travel=false;at.dirty=true;}
+    // A trip starts on the companion's own map; the game's maps stay hidden while it is under way.
+    const bool realm=s->story.story>=7,ready=realm?demon&&(state==1||state==4):available;
+    const bool chosen=at.f.mode==1||at.f.mode==3||at.f.mode==7||at.f.mode==9;
+    bool starting=ready&&chosen&&at.f.travel&&travel>220&&at.field==field&&at.world==world&&
+        !s->story.cinematic&&!s->worldStep&&atlas::closedDialog(mem,world);
+    if(chosen&&travel>220&&!s->worldStep&&!starting){at.f.travel=false;at.dirty=true;}
     bool masking=starting||(at.drive&&at.world==world&&at.field==field);
-    if(masking||s->worldCanvas.slate){
-        bool hidden=s->worldCanvas.set(mem,s->game,masking?mem.P(field+0x5f8):0);
-        if(starting&&!hidden){starting=false;at.f.mode=3;at.f.travel=false;at.dirty=true;}
+    // The Fast Travel map only takes a choice while it is drawn, so MenuVeil makes it and its dialog see-through.
+    if((masking&&!realm)||s->worldCanvas.slate){
+        bool hidden=s->worldCanvas.set(mem,s->game,masking&&!realm?mem.P(field+0x5f8):0);
+        if(starting&&!hidden){starting=false;at.f.travel=false;at.dirty=true;}
     }
     if(masking||s->titleCanvas.slate)s->titleCanvas.set(mem,s->game,masking?mem.P(field+0x670):0);
     if(masking||s->hintsCanvas.slate)s->hintsCanvas.set(mem,s->game,masking?mem.P(mem.P(world+0x170)+0x20a0):0);
@@ -963,13 +1017,13 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     if(travel<=0){s->worldStep=s->worldWait=0;}
     else if((!safe&&!demon)||(s->worldStep&&(s->travelWorld!=world||s->travelField!=field))||state==3)s->worldStep=-1;
     else if(!s->worldStep){
-        if(starting||fast){
+        if(starting){
             s->travelField=field;s->travelWorld=world;s->worldStep=1;s->worldWait=0;pulse=1;
         }else s->worldStep=-1;
     }else if(s->worldStep==1){
         auto local=mem.P(manager+0xa0);
         if(state==2&&game::Mem::Heap(local)&&((mem.D(local+0xc0)>>24)&255)==3){
-            if(++s->worldWait>=42){pulse=2;s->worldStep=-1;}
+            if(++s->worldWait>=(realm?30:42)){pulse=2;s->worldStep=-1;}
         }else s->worldWait=0;
     }
     PubI(h,"kk.worldPulse",pulse);
@@ -1205,17 +1259,32 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     {
         unsigned away=atlas::substoryAreas(*s,mem,world),local=0;
         if(int here=atlas::home(s->area);here>=0)local=away&(1u<<atlas::dest[here].area);
+#ifdef KK_PROBE
+        if(std::ifstream("kk-away").good()){away|=1u<<7|1u<<3|1u<<4|1u<<2;s->alerts.subs[3]=3;}   // test only
+#endif
         away&=~local;
         PubI(h,"kk.subDot",live&&(s->alerts.questHold>0||s->alerts.quests>0||local));
         PubI(h,"kk.subHere",local!=0);
         PubI(h,"kk.away",away!=0);
+        if(page&&!std::strcmp(page,"story")){   // where the other side quests are, the first three areas
+            int n=0,more=0;
+            for(int i=1;i<20;++i)if(away&(1u<<i)){
+                const int at=atlas::home(i);if(at<0)continue;
+                if(n==3){++more;continue;}
+                const auto k=std::to_string(n++);
+                PubT(h,"kk.wn"+k,Text(330,44,27,'l',"FFF9EA","s1d0b04",atlas::dest[at].name));
+                PubT(h,"kk.wc"+k,Text(60,44,29,'r',"8FDCFF","s1d0b04",std::to_string(std::max(1,s->alerts.subs[size_t(i)]))));
+            }
+            PubI(h,"kk.wRows",n);
+            PubT(h,"kk.wMore",Text(400,36,22,'l',"FFE9C0","-",more?"and "+std::to_string(more)+(more==1?" more area":" more areas"):""));
+        }
         PubI(h,"kk.awayDot",away&&worldOpen);
     }
     if(s->alerts.openSubs&&mapPage){s->alerts.openSubs=false;s->alerts.subsOnly=true;s->atlas.command=1;}
     if(nearby>=0){
         auto& sl=slots[nearby];
         int yards=int(std::round(std::hypot(sl.x-px,sl.y-py)/914.4))*10;
-        PubT(h,"kk.nearText",Text(726,72,32,'l',"FFF4D6","-","Nearest substory    /    "+std::to_string(yards)+" yd"));
+        PubT(h,"kk.nearText",Text(560,60,30,'l',"FFF9EA","-","Nearest substory   "+std::to_string(yards)+" yd"));
     }
     int dest=s->journal.request==1?nearby:s->journal.request==2?source:-1;
     if(dest>=0){
@@ -1278,7 +1347,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
                                 : Msg(623, 56, 40, 'l', "FFD056", "s2A1206", sl.title);
     };
 
-    atlas::sample(*s,mem,slots,types,px,py,mapPage,world,field,state,available,travel);
+    atlas::sample(*s,mem,slots,types,px,py,mapPage,world,field,state,ready,travel);
     // Selection ring.
     const int64_t focus = s->focusing&&mainIndex>=0?kQuests+mainIndex:s->selected >= 0 ? s->selected : s->tracked;
     const Slot* fs = focus >= 0 && live ? &slots[size_t(focus)] : nullptr;
@@ -1361,11 +1430,10 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
         s->lineRequest=int(arg)*10000+4999+slot*1000;
         return EDEN_DSMOD_TRUE;
     }
-    if(a=="kk.kit"&&arg>=1&&arg<=6&&!s->kitRequest){s->kitRequest=int(arg);return EDEN_DSMOD_TRUE;}
     if(a.size()==9&&a.rfind("kk.join.",0)==0)return s->route.join(a.back()-'0',int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     if(a=="kk.party")return s->route.select(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     if(a=="kk.assign"){
-        if(arg<1||arg>6||s->bagEdit.command)return EDEN_DSMOD_FALSE;
+        if((arg<1||arg>4)&&arg!=20||s->bagEdit.command)return EDEN_DSMOD_FALSE;
         s->bagEdit.command=int(arg);return EDEN_DSMOD_TRUE;
     }
     if(a=="kk.bag"){
@@ -1385,6 +1453,10 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
         }
         return EDEN_DSMOD_TRUE;
     }
+    if(a=="kk.quest"){
+        if(arg<0||arg>=400)return EDEN_DSMOD_FALSE;
+        s->journal.choose=int(arg);s->community.dirty=true;return EDEN_DSMOD_TRUE;
+    }
     if(a=="kk.awaySubs"){s->alerts.openSubs=true;s->journal.go=40;return EDEN_DSMOD_TRUE;}
     if(a=="kk.home"){  // the Map tab while on the map: back to the plain map
         s->atlas.command=3;s->endHunt();
@@ -1393,6 +1465,10 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
     }
     if(a=="kk.at"||a=="kk.areaInfo"){
         s->atlas.command=a=="kk.areaInfo"?2:int(arg);return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.whyTravel"){
+        say(s->story.story>=7&&!s->fastOpen?s->story.story==8?"Fast Travel opens after this story":"Fast Travel opens later in this story":s->story.story==1||s->story.story==2||s->story.story==4?"This story has no World Map":"Not possible right now");
+        return EDEN_DSMOD_TRUE;
     }
     if(a=="kk.pinQuest"){s->journal.toggle=true;s->community.dirty=true;return EDEN_DSMOD_TRUE;}
     if(a=="kk.nearQuest"){s->journal.request=int(arg);return EDEN_DSMOD_TRUE;}
@@ -1552,6 +1628,8 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
     kk::Image img;
     if(k.rfind("kk:tn:",0)==0||k.rfind("kk:tbg:",0)==0){
         if(!touch::draw(s->lib,k,img))return EDEN_DSMOD_FALSE;
+    }else if(k.rfind("kk:p:",0)==0||k.rfind("kk:cn:",0)==0){
+        if(!look::draw(s->lib,k,img))return EDEN_DSMOD_FALSE;
     }else if(k.rfind("kk:atlas:",0)==0){
         if(!atlas::Paint{s->lib,img}.draw(s->atFrame))return EDEN_DSMOD_FALSE;
     }else if (!(k.rfind("kk:story:",0)==0?StoryLogo(s->lib,k,img):k.rfind("kk:ball:",0)==0?BallImage(s->lib,k,img):progress::Draw(s->lib,k,img)) || img.Empty()) {
