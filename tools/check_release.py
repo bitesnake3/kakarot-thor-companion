@@ -64,8 +64,9 @@ for i,w in enumerate(balls):
     assert w['src_names']==[f'module:kk:ball:{i}:{v}' for v in (0,1)]
 assert not any(w.get('bind')=='db.count' or 'North_Icon' in w.get('src','') for w in pages['live'])
 objective=next(i for i,w in enumerate(pages['live']) if w.get('src_bind')=='kk.mapObjective')
-x,_,width,_=pages['live'][objective-2]['rect']
-assert x>0 and x*2+width==1240
+for back in (3,4):  # the brown and the blue banner
+    x,_,width,_=pages['live'][objective-back]['rect']
+    assert x>0 and x*2+width==1240
 def map_buttons(key):
     return [w['rect'] for w in pages['live'] if w.get('on_tap')==key]
 left,middle,right=[map_buttons(k)[-1] for k in ('kk_world','kk_place','kk_key')]

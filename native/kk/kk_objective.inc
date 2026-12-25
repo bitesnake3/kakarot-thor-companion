@@ -1,3 +1,42 @@
+// The list the game shows under its radar: what a quest wants and how far it is. The game keeps it in the
+// save, ATSaveGameQuest (save+0x50898) LastShowNavigation: 0x370 main, 0x3f0 side quest, then 0x100 for
+// every story sold separately. UIQuestInfo: +4 title row, +0xc text row, +0x40 quest, +0x60 list of
+// {text row, kind, have, want}, 0x14 bytes each.
+struct QuestList {
+    struct Line { std::string row;int have=0,want=0; };
+    std::string id,text,title;std::vector<Line> lines;
+};
+QuestList ReadQuestList(const game::Mem& m,game::U save,int story,bool side){
+    QuestList q;
+    if(!game::Mem::Heap(save))return q;
+    const game::U at=save+0x50898+0x370+(story<=0?0:story<=3?0x100:0x100*game::U(story-2))+(side?0x80:0);
+    auto name=[&](game::U a){auto v=progress::Name(m,m.P(a));return v=="None"||v=="?"?std::string():v;};
+    q.id=name(at+0x40);
+    if(q.id.empty())return q;
+    q.title=name(at+4);q.text=name(at+0xc);
+    const auto list=m.P(at+0x60);const unsigned n=m.D(at+0x68);
+    if(game::Mem::Heap(list)&&n<=16&&n<=m.D(at+0x6c))for(unsigned i=0;i<n&&i<4;++i){
+        const auto e=list+0x14*i;QuestList::Line l{name(e),int(m.D(e+0xc)),int(m.D(e+0x10))};
+        if(l.row.empty()||l.want<0||l.want>99999||l.have<0||l.have>99999)continue;
+        q.lines.push_back(l);
+    }
+    return q;
+}
+// The bag knows ordinary items at once; the panel knows the rest ("3/6").
+void FreshCounts(Instance& s,const game::Mem& m,QuestList& q,game::U panel,bool side){
+    for(size_t i=0;i<q.lines.size();++i){
+        auto& l=q.lines[i];int slot=0;
+        for(auto& g:progress::goals)if(g.slot&&l.row==g.item){slot=g.slot;break;}
+        if(!slot)for(auto& g:progress::awayGoals)if(g.slot&&l.row==g.item){slot=g.slot;break;}
+        uint32_t n=0;
+        if(slot&&m.Read(BagAt(s.journal.save,Purse(s.story.story))+0x19c8+(slot-38)*12,n)&&n<=999){l.have=int(n);continue;}
+        if(i>2||!game::Mem::Heap(panel))continue;
+        const auto row=m.P(panel+(side?0x478:0x438)+8*i),box=game::Mem::Heap(row)?m.P(row+0x400):0;
+        const auto core=game::Mem::Heap(box)?m.P(box+0x4c0):0,f=game::Mem::Heap(core)?m.P(core+0x128):0;
+        int have=0,want=0;char end=0;
+        if(game::Mem::Heap(f)&&std::sscanf(PaletteString<64>(m,f+40).c_str(),"%d/%d%c",&have,&want,&end)==2&&want==l.want)l.have=have;
+    }
+}
 // Read the HUD's localized text rather than the selected Story tab entry.
 void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
     const auto h=m.h;
@@ -17,16 +56,43 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
                 return game::Mem::Heap(f)?PaletteString<384>(m,f+40):std::string();
             };
             s.objective=read(m.P(panel+0x428));
-            if(s.objective.empty())s.objective=read(m.P(panel+0x3f8));
+            // +0x3f8 is the notice of the quest that changed last, main or side.
+            if(s.objective.empty()&&ReadQuestList(m,s.journal.save,s.story.story,true).id.empty())s.objective=read(m.P(panel+0x3f8));
         }
     }
     auto& pin=s.journal;
     bool pinned=viewing&&!pin.id.empty();
     bool sub=pinned&&pin.sub&&!pin.caption.empty();
-    bool show=viewing && (!s.objective.empty()||sub||(pinned&&!pin.caption.empty()));
-    PubI(h,"kk.subPin",sub);
+    // Side quest: a blue strip of its own under the main objective, or the only one.
+    QuestList side=viewing?ReadQuestList(m,pin.save,s.story.story,true):QuestList{};
+    if(!side.id.empty()&&side.text.empty())side.text=side.title;
+    const bool other=pinned&&pin.sub&&pin.id!=side.id;   // the player pinned another one: that one stays
+    if(other||side.text.empty())side={};
+    if(!side.id.empty())sub=false;   // pinned or not, it has its own strip
+    const bool alone=!side.id.empty()&&s.objective.empty(),both=!side.id.empty()&&!alone;
+    bool show=viewing && (!s.objective.empty()||sub||alone||(pinned&&!pin.caption.empty()));
+    QuestList list=side.id.empty()&&viewing?ReadQuestList(m,pin.save,s.story.story,false):side;
+    if(!show)list={};
+    FreshCounts(s,m,list,s.objectiveRef.ptr,!side.id.empty());
+    const int rows=int(list.lines.size()),open=s.listFold?0:rows;
+    PubI(h,"kk.sideOn",both);
+    PubT(h,"kk.sideText",both?Msg(1040,60,33,'l',"FFF5DD","-",side.text):"");
+    PubI(h,"kk.listFold",rows?s.listFold?2:1:0);
+    PubI(h,"kk.listRows",open);PubI(h,"kk.listBlue",!side.id.empty());
+    PubI(h,"kk.listY",both?72:0);
+    for(int i=0;i<4;++i){
+        const std::string k="kk.li"+std::to_string(i);const bool on=i<open;
+        const auto l=on?list.lines[size_t(i)]:QuestList::Line{};const bool ok=l.have>=l.want;
+        PubI(h,k+"on",on);PubI(h,k+"ok",on&&ok);
+        PubT(h,k+"n",on?Msg(330,50,29,'l',ok?"CFFF8E":"FFF9EA","-",l.row):"");
+        PubT(h,k+"c",on?Text(130,50,28,'r',ok?"CFFF8E":"FFE98A","-",std::to_string(l.have)+" / "+std::to_string(l.want)):"");
+    }
+    // Tracking and "Arrived!" bars stand below all of this.
+    PubI(h,"kk.drop",(both?72:0)+(open?open*50+16:0));
+    PubI(h,"kk.subPin",sub||alone);
     auto amount=pin.amount;
-    if(pinned&&!sub&&amount.empty()&&yards>=0)amount=std::to_string(yards)+" yd";
+    if(rows||(pin.sub&&!side.id.empty()))amount.clear();   // the list below says it
+    if(pinned&&!pin.sub&&!alone&&amount.empty()&&yards>=0)amount=std::to_string(yards)+" yd";
     PubT(h,"kk.progressBag",pinned&&!amount.empty()?Text(260,60,28,'r',"FFDA57","-",amount):"");
     PubI(h,"kk.bagCounter",pinned&&!amount.empty());
     // The Map tab has all of this itself: the banner goes with the radar, and so does the notice
@@ -39,5 +105,5 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
     }
     PubI(h,"kk.hasObjective",show);
     int w=pinned&&!amount.empty()?770:1040;
-    PubT(h,"kk.mapObjective",!show?"":sub||s.objective.empty()?Msg(w,60,33,'l',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",s.objective));
+    PubT(h,"kk.mapObjective",!show?"":alone?Msg(w,60,33,'l',"FFF5DD","-",side.text):sub||s.objective.empty()?Msg(w,60,33,'l',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",s.objective));
 }

@@ -550,6 +550,7 @@ struct Instance {
         int go=0;  // ticks left to open the Map tab after pinning or tracking from Story
     } journal;
     bool focusing=false,storyJump=false,focusedLast=false;
+    bool listFold=false;   // the quest list on the Map tab is rolled up
     int pulses=0;
     struct {
         int command=0,set=0,age=0;
@@ -1653,6 +1654,8 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
                 s->isolate=0;s->unvisited=false;s->hidden^=1<<arg;
             }
         }else return EDEN_DSMOD_FALSE;
+    } else if(a=="kk.listFold"){
+        s->listFold=!s->listFold;
     } else if(a=="kk.untrack"){
         s->tracked=kNone;
     } else if (a == "kk.maptap") {  // an empty map tap closes the card (placing is read in Sample)

@@ -6,7 +6,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 ## What it shows
 
-- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
+- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. Your main objective and your side quest stay in view, with the items the side quest still needs. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
 - **Items**: recovery items, meals, ingredients, materials and gifts. Heal the leader or a support, and set the four battle shortcuts.
 - **Characters**: attacks and transformations, stats, Know-How and the whole Skill Tree, for the leader and both supports. Tap or drag to change attacks, hold to learn a skill, then equip it from the same panel.
 - **Story**: your quests with what to do, items to bring and rewards, and the finished ones. Pin a quest to the map.
@@ -27,11 +27,12 @@ Top: the game. Bottom: the companion on the second screen.
 The companion alone:
 
 <table>
-<tr><td align="center"><img src="screenshots/area-info.jpg" width="260" alt="Area info"><br>Area info</td><td align="center"><img src="screenshots/filters.jpg" width="260" alt="Map filters"><br>Map filters</td><td align="center"><img src="screenshots/tracking.jpg" width="260" alt="Tracking a pin"><br>Tracking a pin</td></tr>
+<tr><td align="center"><img src="screenshots/quest-list.jpg" width="260" alt="Side quest list"><br>Side quest list</td><td align="center"><img src="screenshots/tracking.jpg" width="260" alt="Tracking a pin"><br>Tracking a pin</td><td align="center"><img src="screenshots/filters.jpg" width="260" alt="Map filters"><br>Map filters</td></tr>
+<tr><td align="center"><img src="screenshots/area-info.jpg" width="260" alt="Area info"><br>Area info</td><td align="center"><img src="screenshots/nearby.jpg" width="260" alt="Nearby"><br>Nearby</td><td align="center"><img src="screenshots/community.jpg" width="260" alt="Community"><br>Community</td></tr>
 <tr><td align="center"><img src="screenshots/items.jpg" width="260" alt="Items"><br>Items</td><td align="center"><img src="screenshots/shortcuts.jpg" width="260" alt="Battle shortcuts"><br>Battle shortcuts</td><td align="center"><img src="screenshots/attacks.jpg" width="260" alt="Attacks"><br>Attacks</td></tr>
 <tr><td align="center"><img src="screenshots/know-how.jpg" width="260" alt="Know-How"><br>Know-How</td><td align="center"><img src="screenshots/skill-tree.jpg" width="260" alt="Skill Tree"><br>Skill Tree</td><td align="center"><img src="screenshots/skill-learn.jpg" width="260" alt="Learning a skill"><br>Learning a skill</td></tr>
-<tr><td align="center"><img src="screenshots/story.jpg" width="260" alt="A side quest"><br>A side quest</td><td align="center"><img src="screenshots/story-done.jpg" width="260" alt="Finished stories"><br>Finished stories</td><td align="center"><img src="screenshots/community.jpg" width="260" alt="Community"><br>Community</td></tr>
-<tr><td align="center"><img src="screenshots/battle-vegito.jpg" width="260" alt="Fighting as Vegito"><br>Fighting as Vegito</td><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td><td align="center"><img src="screenshots/nearby.jpg" width="260" alt="Nearby"><br>Nearby</td></tr>
+<tr><td align="center"><img src="screenshots/story.jpg" width="260" alt="A side quest"><br>A side quest</td><td align="center"><img src="screenshots/story-done.jpg" width="260" alt="Finished stories"><br>Finished stories</td><td align="center"><img src="screenshots/battle-vegito.jpg" width="260" alt="Fighting as Vegito"><br>Fighting as Vegito</td></tr>
+<tr><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td></tr>
 </table>
 
 ## Requirements
@@ -41,7 +42,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.41.1 was tested on the Eden Duo desktop build. Earlier versions have been used on an AYN Thor.
+Version 1.42.0 was tested on the Eden Duo desktop build. Earlier versions have been used on an AYN Thor.
 
 ## Install
 

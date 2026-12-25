@@ -136,6 +136,21 @@ def disk(sign):
     return aa(draw, 102, 102)
 
 
+def tick(size,on):
+    k=4;im=Image.new('RGBA',(size*k,size*k));d=ImageDraw.Draw(im);u=size*k/38
+    d.rounded_rectangle((4*u,4*u,34*u,34*u),5*u,rgba('#1b0f08cc' if not on else '#3a1a08'),rgba('#F3E3C4'),int(3*u))
+    if on:d.line([(10*u,19*u),(17*u,27*u),(33*u,5*u)],rgba('#FF7A2E'),int(6*u),joint='curve')
+    return im.resize((size,size),Image.LANCZOS)
+
+
+def arrow(size,down):
+    k=4;im=Image.new('RGBA',(size*k,size*k));d=ImageDraw.Draw(im);u=size*k/34
+    p=[(6*u,22*u),(17*u,11*u),(28*u,22*u)]
+    if down:p=[(x,33*u-y) for x,y in p]
+    d.line(p,rgba('#FFF3D2'),int(5*u),joint='curve')
+    return im.resize((size,size),Image.LANCZOS)
+
+
 def glyph(kind, size=40, color='#241204'):
     def draw(d, s):
         k = s * size / 40
@@ -318,14 +333,37 @@ def install(widgets, asset, action, hit, go, calc):
     objective=calc('mapObjective','kk.hasObjective')
     mark=len(widgets)
     inset=26  # match the Dragon Ball capsule and center on the full canvas
-    own(inset,126,chrome.slab(W-2*inset,70,'#361C11','#F8B342',86),need_bind=objective)
-    img([inset+16,131,62,62],tex('Micon23',62,62),bind='kk.subPin',src_names=[tex('Micon23',62,62),tex('Micon25',62,62)],need_bind=objective)
+    own(inset,126,chrome.slab(W-2*inset,70,'#361C11','#F8B342',86),need_bind=calc('mapMain','mapObjective && kk.subPin == 0'))
+    own(inset,126,chrome.slab(W-2*inset,70,'#10244E','#5FB4F0',86),need_bind=calc('mapSub','mapObjective && kk.subPin'))
+    img([inset+16,131,62,62],tex('Micon23',62,62),need_bind='mapMain');img([inset+16,131,62,62],tex('Micon25',62,62),need_bind='mapSub')
     img([inset+97,131,1040,60],'',src_bind='kk.mapObjective',need_bind=calc('noBag','mapObjective && kk.bagCounter == 0'))
     img([inset+97,131,770,60],'',src_bind='kk.mapObjective',need_bind=calc('withBag','mapObjective && kk.bagCounter'))
     img([inset+878,131,260,60],'',src_bind='kk.progressBag',need_bind='withBag')
+    # The side quest that is going on, and what it still wants: the list under the game's own radar.
+    side=calc('mapSide','kk.sideOn && kk.keyOpen == 0')
+    own(inset,200,chrome.slab(W-2*inset,66,'#10244E','#5FB4F0',86),need_bind=side)
+    img([inset+18,204,58,58],tex('Micon25',58,58),need_bind=side)
+    img([inset+97,203,1000,60],'',src_bind='kk.sideText',need_bind=side)
+    for blue,(fill,edge) in enumerate([('#2B150E','#F8B342'),('#0E1F45','#5FB4F0')]):
+        for i in range(4):
+            g=calc(f'mapWant{blue}{i}',f'kk.li{i}on && kk.listBlue == {blue} && kk.keyOpen == 0')
+            own(inset+40,200+50*i,chrome.fade(560,48,[fill+'E8',fill+'D0'],True),need_bind=g,y_bind='kk.listY')
+            own(inset+40,200+50*i,chrome.fade(5,48,[edge,edge]),need_bind=g,y_bind='kk.listY')
+    for i in range(4):
+        g=calc(f'mapWant{i}',f'kk.li{i}on && kk.keyOpen == 0')
+        states=[asset(tick(38,on)) for on in (0,1)]
+        img([inset+58,205+50*i,38,38],states[0],bind=f'kk.li{i}ok',src_names=states,need_bind=g,y_bind='kk.listY')
+        img([inset+112,199+50*i,330,50],'',src_bind=f'kk.li{i}n',need_bind=g,y_bind='kk.listY')
+        img([inset+450,199+50*i,130,50],'',src_bind=f'kk.li{i}c',need_bind=g,y_bind='kk.listY')
     move(mark,x_bind='mj')
     focus=mod('kk.focus')
     hit([inset,126,W-2*inset,70],focus,'Show objective',calc('mapJump','mapObjective && kk.hunt != 1 && kk.subPin == 0 && kk.canFocus && mapTools'))
+    # A tap on the side quest rolls its list up. An arrow says so.
+    for k,(cond,y) in enumerate([('mapSide && kk.listFold',200),('mapObjective && kk.subPin && kk.sideOn == 0 && kk.listFold',128)]):
+        g=calc('mapFold'+str(k),cond+' && mapTools')
+        states=[asset(arrow(34,d)) for d in (1,0,1)]
+        img([W-inset-62,y+16,34,34],states[0],bind='kk.listFold',src_names=states,need_bind=g)
+        hit([inset,y-2 if k else y,W-2*inset,70 if k else 66],mod('kk.listFold'),'Show or hide the list',g)
     hit([0,28,616,84],mod('kk.areaInfo'),'Area visits',calc('mapHome','kk.ready && kk.keyOpen == 0'))
     # Keep the zoom stack midway between the header and the visible footer.
     tool_w,gap=366,22
@@ -408,7 +446,7 @@ def install(widgets, asset, action, hit, go, calc):
         hit([545,y,146,82],mod('kk.next',1),'Track the next one',show)
         own(706,y+23,glyph('x',36,'#fff8e0'),need_bind=show)
         hit([692,y,88,82],mod('kk.next',2),'Close',show)
-    move(mark,x_bind='mc')
+    move(mark,x_bind='mc',y_bind='kk.drop')
     own(220,223,toast_box(),need_bind='kk.toastOn',scale_bind='mo')
     img([240,228,760,64],'',src_bind='kk.toast',need_bind='kk.toastOn',scale_bind='mo')
 
