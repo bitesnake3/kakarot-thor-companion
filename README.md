@@ -40,7 +40,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.39.3 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.37.0.
+Version 1.39.4 was tested on the Eden Duo desktop build. The last version tried on an AYN Thor was 1.39.3.
 
 ## Install
 
@@ -55,7 +55,7 @@ Version 1.39.3 was tested on the Eden Duo desktop build. The last version tried 
 - The package contains a layout, plain shapes drawn by the scripts in `companion/`, and a native module with the memory map for the supported game build. **It contains no game artwork, text, fonts or keys.**
 - Portraits, icons, maps, the font and all game text are read on your device from your own installed game, while it runs.
 - **This companion changes your game.** When you ask it to, it does what the game's own menus do: it spends Z Orbs to learn a skill, uses recovery items, and changes equipped attacks and Know-How, battle shortcuts and Community boards. It writes these to the game's memory, so the game keeps them the next time it saves. Travel goes through the game's own map, which stays hidden meanwhile. The team is changed in the game's own menu.
-- While the Map tab is open, the game's small radar on the first screen is hidden. It comes back on the other tabs.
+- While the Map tab is open, the game's small radar on the first screen is hidden, with the quest banner and the notice below it. They come back on the other tabs.
 - The battle buttons send the same controller inputs you would press.
 - Keep a backup of your save if it matters to you. Use the companion offline.
 

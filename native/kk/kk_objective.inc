@@ -29,7 +29,14 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
     if(pinned&&!sub&&amount.empty()&&yards>=0)amount=std::to_string(yards)+" yd";
     PubT(h,"kk.progressBag",pinned&&!amount.empty()?Text(260,60,28,'r',"FFDA57","-",amount):"");
     PubI(h,"kk.bagCounter",pinned&&!amount.empty());
-    s.questHud.Update(s.game,m,show && !s.key_open && !(s.tracked>=0 && s.selected<0),s.objectiveRef);
+    // The Map tab has all of this itself: the banner goes with the radar, and so does the notice
+    // below it (field +0x7b8, the red book and its "COMPLETE!" strip).
+    s.questHud.Update(s.game,m,viewing,s.objectiveRef);
+    {
+        const auto at=viewing&&game::Mem::Heap(field)?m.P(field+0x7b8):0;
+        const bool there=game::Mem::Heap(at);
+        s.notice.Update(s.game,m,there,there?game::Ref{int(m.D(at+12)),at}:game::Ref{-1,0});
+    }
     PubI(h,"kk.hasObjective",show);
     int w=pinned&&!amount.empty()?770:1040;
     PubT(h,"kk.mapObjective",!show?"":sub||s.objective.empty()?Msg(w,60,33,'l',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",s.objective));

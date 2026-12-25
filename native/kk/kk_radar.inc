@@ -2,7 +2,8 @@
 // each write. Restore only the visibility byte changed by this instance.
 struct RadarVisibility {
     const bool quest;
-    explicit RadarVisibility(bool isQuest=false):quest(isQuest){}
+    const char* const name;   // the class of a panel other than the radar
+    explicit RadarVisibility(bool isQuest=false,const char* cls="Quest_Navi_C"):quest(isQuest),name(cls){}
     game::Ref owner{-1,0};
     game::U slate=0;
     uint8_t original=0;
@@ -13,7 +14,7 @@ struct RadarVisibility {
            m.D(ref.ptr+12)!=unsigned(ref.index)||
            (m.D(ref.ptr+8)&0x30))return 0;
         auto cls=m.P(ref.ptr+16);
-        if(!Mem::Heap(cls)||(quest?m.ObjName(cls)!="Quest_Navi_C":cls!=g.k_map))return 0;
+        if(!Mem::Heap(cls)||(quest?m.ObjName(cls)!=name:cls!=g.k_map))return 0;
         auto p=m.P(ref.ptr+0xd8),control=m.P(ref.ptr+0xe0);
         if(!Mem::Heap(p)||!Mem::Heap(control)||control+16!=p||!m.D(control+8)||
            m.P(p+8)!=p||m.P(p+16)!=control||m.P(p+0x30)!=m.P(ref.ptr+0xe8))return 0;

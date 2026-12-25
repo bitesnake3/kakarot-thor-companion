@@ -603,7 +603,7 @@ struct Instance {
         void Update(const game::Mem&,const game::State&,game::U,int);
     } story;
     atlas::TravelCanvas worldCanvas,areaCanvas,titleCanvas,hintsCanvas;
-    RadarVisibility radar,questHud{true};
+    RadarVisibility radar,questHud{true},notice{true,"CompZ_Navi_C"};
     game::Ref objectiveRef{-1,0};
     std::string objective;
     EdenDsmodHostApi sampleHost{};
@@ -718,6 +718,7 @@ void Uncover(Instance& s){
     const game::Mem mem{&s.sampleHost,s.sampleHost.main_base};
     if(s.radar.slate)s.radar.Update(s.game,mem,false);
     if(s.questHud.slate)s.questHud.Update(s.game,mem,false);
+    if(s.notice.slate)s.notice.Update(s.game,mem,false);
     s.veil.Off(mem);
     if(s.worldCanvas.slate)s.worldCanvas.set(mem,s.game);
     if(s.titleCanvas.slate)s.titleCanvas.set(mem,s.game);
