@@ -68,7 +68,7 @@ x,_,width,_=pages['live'][objective-2]['rect']
 assert x>0 and x*2+width==1240
 def map_buttons(key):
     return [w['rect'] for w in pages['live'] if w.get('on_tap')==key]
-left,middle,right=[map_buttons(k)[-1] for k in ('kk_at_1','kk_place','kk_key')]
+left,middle,right=[map_buttons(k)[-1] for k in ('kk_world','kk_place','kk_key')]
 assert map_buttons("kk_center")==[[636,28,108,84]]
 assert [0,28,616,84] in map_buttons("kk_areaInfo")
 assert middle[0]*2+middle[2]==1240 and left[0]+right[0]+right[2]==1240
@@ -137,10 +137,7 @@ assert m['page_binds'] == [dict(point='game.loaded',equals=0,when_equal=dict(pag
 for rule in m['enforce']:
     assert rule['flag'].startswith('cmd.') and m['flags'][rule['flag']] == 0
     assert rule['flag'] not in m['persist_flags']
-    if rule['action']=='route.swap':
-        assert rule['flag']=='cmd.wake'
-        assert actions['route.swap']==dict(kind='flag',flag='cmd.open',value=1,enabled_bind='route.drag')
-    elif rule['action']=='cm.sync':
+    if rule['action']=='cm.sync':
         assert rule['flag']=='cmd.wake'
         assert actions['cm.sync']==dict(kind='flag',flag='cm.cursor',value='$cm.hand',enabled_bind='cm.moved')
     elif rule['action'] in ('map.home','tree.reset'):

@@ -9,7 +9,7 @@ struct Alerts {
     std::array<int,20> subs{};         // and how many
     unsigned areas=0;                  // areas with a substory, see substoryAreas
     std::array<U,6> seen{};
-    bool subsOnly=false,openSubs=false;
+
     bool low=false;                    // HP warning, with a gap so it does not flicker
     // Arrival at a tracked marker
     int target=0;double tx=0,ty=0,last=1e12;

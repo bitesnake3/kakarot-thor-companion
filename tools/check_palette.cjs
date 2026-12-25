@@ -17,11 +17,10 @@ const field={'bag.count':2,'bag.heal':0,'kk.returning':0,'kk.partyBusy':0,'kk.pi
  'fight.hero':2,'fight.world':1,'fight.hp':30,'kk.lead':0,'kk.lvPick':300,'kk.lvLead':300,'kk.treeActor':0,'kk.pages':1};
 {
  const cmd=5999,view=(inputs,request=0)=>snapshot({...M.flags,'cmd.open':request},{...field,...inputs});
- assert.equal(view({'kk.atDrive':1},1)['route.keep'],1);
- assert.equal(view({'kk.opening':0},cmd)['route.keep'],cmd-1);
- assert.equal(view({'kk.opening':0},cmd-30)['route.keep'],0);
+ assert.equal(view({'kk.opening':0},cmd)['route.normal'],cmd-1);
+ assert.equal(view({'kk.opening':0},cmd-30)['route.normal'],0);
  // A change that is under way never runs out, and lets go when it is over.
- assert.equal(view({'kk.holding':1},cmd-500)['route.keep'],cmd-500);
+ assert.equal(view({'kk.holding':1},cmd-500)['route.normal'],cmd-500);
  for(const n of [0,1,2,3,4,5,6]){
   const v=view({'kk.opening':1,'kk.pulse':n},cmd);
   const keys=M.enforce.filter(r=>r.flag==='cmd.open').map(r=>M.actions[r.action]).filter(x=>x.kind==='button'&&v[x.enabled_bind]).map(x=>x.button);

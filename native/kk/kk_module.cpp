@@ -204,6 +204,7 @@ struct CommunityState {
     }
 };
 #include "kk_radar.inc"
+#include "kk_worldmap.inc"
 #include "kk_veil.inc"
 #include "kk_shortcuts.inc"
 // Only open a destination from the field. No input is sent inside the
@@ -602,7 +603,6 @@ struct Instance {
         bool cinematic=false,encounter=false;  // encounter: the camera flies to the enemies
         void Update(const game::Mem&,const game::State&,game::U,int);
     } story;
-    atlas::TravelCanvas worldCanvas,areaCanvas,titleCanvas,hintsCanvas;
     RadarVisibility radar,questHud{true},notice{true,"CompZ_Navi_C"};
     game::Ref objectiveRef{-1,0};
     std::string objective;
@@ -636,6 +636,7 @@ struct Instance {
     unsigned arrowSince=0,arrowTick=0;
     int scale=0,focusScale=0,lastZoomCmd=0;
     int worldStep=0,worldWait=0;
+    DirectWorldMap direct;
     game::U travelWorld=0,travelField=0;
     bool destinations=false;
     std::vector<game::Icon> icons;
@@ -720,10 +721,7 @@ void Uncover(Instance& s){
     if(s.questHud.slate)s.questHud.Update(s.game,mem,false);
     if(s.notice.slate)s.notice.Update(s.game,mem,false);
     s.veil.Off(mem);
-    if(s.worldCanvas.slate)s.worldCanvas.set(mem,s.game);
-    if(s.titleCanvas.slate)s.titleCanvas.set(mem,s.game);
-    if(s.hintsCanvas.slate)s.hintsCanvas.set(mem,s.game);
-    if(s.areaCanvas.slate)s.areaCanvas.set(mem,s.game);
+    s.direct.Restore(mem);
 }
 void Destroy(void* p) {
     auto* s=static_cast<Instance*>(p);
@@ -1034,46 +1032,48 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     auto worldInfo=game::Mem::Heap(world)?mem.P(mem.P(world+0x170)+0x20e0):0;
     const bool worldOpen=game::Mem::Heap(worldInfo)&&(mem.D(worldInfo+0x2c)&255)==2;
     PubI(h,"kk.worldOpen",worldOpen);
-    if(s->atlas.f.open!=worldOpen){s->atlas.f.open=worldOpen;s->atlas.dirty=true;}
-    bool safe=mapPage&&worldOpen&&s->destinations&&s->game.ok&&world==s->currentWorld&&
+    // The World Map and Fast Travel buttons, on the Map and the Story tab, only open the game's own map on the
+    // first screen: Minus, then X once the area map is up. Everything after that is the player's.
+    const bool tripPage=mapPage||(page&&!std::strcmp(page,"story"));
+    bool safe=tripPage&&worldOpen&&s->destinations&&s->game.ok&&world==s->currentWorld&&
         game::Mem::Heap(world)&&game::Mem::Heap(manager)&&mem.P(manager+32)==field&&
         I(h,"pc.top")==0&&I(h,"fight.count")==0&&NoFoe(h)&&
-        I(h,"fight.hero")==I(h,"ue.pawn")&&F(h,"fight.hp")>0&&(!I(h,"@flag:cmd.open")||(s->atlas.drive&&I(h,"@flag:cmd.open")==1));
-    bool available=safe&&(state==1||state==4)&&!s->placing&&!s->key_open;
+        I(h,"fight.hero")==I(h,"ue.pawn")&&F(h,"fight.hp")>0&&!I(h,"@flag:cmd.open");
+    const bool plain=!mapPage||(!s->placing&&!s->key_open);
+    bool available=safe&&(state==1||state==4)&&plain;
     // The stories sold separately travel on the game's own map: the World Map, or Fast Travel in the Demon Realm.
-    const bool demon=(s->story.story>=7?!worldOpen&&atlas::fastOpen(*s,mem,world):s->story.story>0&&worldOpen)&&mapPage&&s->game.ok&&world==s->currentWorld&&
+    const bool demon=(s->story.story>=7?!worldOpen&&atlas::fastOpen(*s,mem,world):s->story.story>0&&worldOpen)&&tripPage&&s->game.ok&&world==s->currentWorld&&
         game::Mem::Heap(world)&&game::Mem::Heap(manager)&&mem.P(manager+32)==field&&I(h,"pc.top")==0&&
-        I(h,"fight.count")==0&&F(h,"fight.hp")>0&&(!I(h,"@flag:cmd.open")||(s->atlas.drive&&I(h,"@flag:cmd.open")==1))&&!s->placing&&!s->key_open;
-    PubI(h,"kk.fastTravel",demon&&(state==1||state==4||s->worldStep==1));
-    auto& at=s->atlas;
-    // A trip starts on the companion's own map; the game's maps stay hidden while it is under way.
-    const bool realm=s->story.story>=7,ready=realm?demon&&(state==1||state==4):available;
-    const bool chosen=at.f.mode==1||at.f.mode==3||at.f.mode==7||at.f.mode==9;
-    bool starting=ready&&chosen&&at.f.travel&&travel>220&&at.field==field&&at.world==world&&
-        !s->story.cinematic&&!s->worldStep&&atlas::closedDialog(mem,world);
-    if(chosen&&travel>220&&!s->worldStep&&!starting){at.f.travel=false;at.dirty=true;}
-    bool masking=starting||(at.drive&&at.world==world&&at.field==field);
-    // The Fast Travel map only takes a choice while it is drawn, so MenuVeil makes it and its dialog see-through.
-    if((masking&&!realm)||s->worldCanvas.slate){
-        bool hidden=s->worldCanvas.set(mem,s->game,masking&&!realm?mem.P(field+0x5f8):0);
-        if(starting&&!hidden){starting=false;at.f.travel=false;at.dirty=true;}
-    }
-    if(masking||s->titleCanvas.slate)s->titleCanvas.set(mem,s->game,masking?mem.P(field+0x670):0);
-    if(masking||s->hintsCanvas.slate)s->hintsCanvas.set(mem,s->game,masking?mem.P(mem.P(world+0x170)+0x20a0):0);
-    if(masking||s->areaCanvas.slate)s->areaCanvas.set(mem,s->game,masking?mem.P(manager+0xa0):0);
-    PubI(h,"kk.worldReady",available&&travel<=0);
+        I(h,"fight.count")==0&&F(h,"fight.hp")>0&&!I(h,"@flag:cmd.open")&&plain;
+    const auto fast=game::Mem::Heap(field)?mem.P(field+0x860):0;
+    const bool shop=game::Mem::Heap(fast)&&mem.ObjName(mem.P(fast+16))=="Shop_Fasttravel_C"&&((mem.D(fast+0xc0)>>24)&255)==3;   // Fast Travel is up
+    PubI(h,"kk.fastTravel",demon&&(state==1||state==4||(state==2&&!shop)));
+    const bool realm=s->story.story>=7,up=DirectWorldMap::Open(mem,manager),   // the World Map is up, opened from the field
+        ready=(realm?demon:safe&&plain)&&(state==1||state==2||state==4)&&!up;
+    const auto areaMap=game::Mem::Heap(manager)?mem.P(manager+0xa0):0;
+    const unsigned phase=game::Mem::Heap(areaMap)?mem.D(areaMap+0xba0):0;
+    const bool starting=ready&&travel>220&&!s->story.cinematic&&!s->worldStep;
+    PubI(h,"kk.worldReady",available&&!up&&travel<=0);
     if(travel<=0){s->worldStep=s->worldWait=0;}
     else if((!safe&&!demon)||(s->worldStep&&(s->travelWorld!=world||s->travelField!=field))||state==3)s->worldStep=-1;
     else if(!s->worldStep){
         if(starting){
-            s->travelField=field;s->travelWorld=world;s->worldStep=1;s->worldWait=0;pulse=1;
+            s->travelField=field;s->travelWorld=world;s->worldStep=1;s->worldWait=0;
+            if(state!=2){pulse=1;if(!realm&&s->direct.Begin(mem,world,manager))s->worldStep=3;}else if(shop)s->worldStep=-1;   // the area map is open already
         }else s->worldStep=-1;
     }else if(s->worldStep==1){
-        auto local=mem.P(manager+0xa0);
-        if(state==2&&game::Mem::Heap(local)&&((mem.D(local+0xc0)>>24)&255)==3){
-            if(++s->worldWait>=(realm?30:42)){pulse=2;s->worldStep=-1;}
-        }else s->worldWait=0;
+        // The area map (AT_UIMapM) takes buttons from the moment +0xba0 is 2: 1 opening, 3 closing after a button.
+        // At 3 somebody pressed X or B already, then there is nothing left to press.
+        if(phase==3)s->worldStep=-1;
+        else if(state==2&&phase==2&&!shop){if(++s->worldWait>=3){pulse=2;s->worldStep=2;s->worldWait=0;}}
+        else s->worldWait=0;
+    }else if(s->worldStep==2){   // the map still waits half a second later: the X was missed, once more
+        if(state!=2||shop||phase!=2)s->worldStep=-1;
+        else if(++s->worldWait>=30){pulse=2;s->worldStep=-1;}
     }
+    else if(s->worldStep==3&&(up||state!=1||++s->worldWait>=60))s->worldStep=-1;   // straight to the World Map
+    if(s->worldStep==1&&up)s->worldStep=-1;
+    if(s->worldStep!=3)s->direct.Restore(mem);
     PubI(h,"kk.worldPulse",pulse);
     PubI(h,"kk.worldDone",s->worldStep<0);
     PubT(h, "kk.zone", live ? Msg(560, 64, 36, 'l', "2A1000", "-", kMaps[map].name) : "");
@@ -1330,7 +1330,6 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         }
         PubI(h,"kk.awayDot",away&&worldOpen);
     }
-    if(s->alerts.openSubs&&mapPage){s->alerts.openSubs=false;s->alerts.subsOnly=true;s->atlas.command=1;}
     if(nearby>=0){
         auto& sl=slots[nearby];
         int yards=int(std::round(std::hypot(sl.x-px,sl.y-py)/914.4))*10;
@@ -1399,7 +1398,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
                                 : Msg(623, 56, 40, 'l', "FFD056", "s2A1206", sl.title);
     };
 
-    atlas::sample(*s,mem,slots,types,px,py,mapPage,world,field,state,ready,travel);
+    atlas::sample(*s,mem,slots,types,px,py,mapPage,world,field,state);
     LAP("atlas");
     // Selection ring.
     const int64_t focus = s->focusing&&mainIndex>=0?kQuests+mainIndex:s->selected >= 0 ? s->selected : s->tracked;
@@ -1547,7 +1546,6 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
         if(arg<0||arg>=400)return EDEN_DSMOD_FALSE;
         s->journal.choose=int(arg);s->community.dirty=true;return EDEN_DSMOD_TRUE;
     }
-    if(a=="kk.awaySubs"){s->alerts.openSubs=true;s->journal.go=40;return EDEN_DSMOD_TRUE;}
     if(a=="kk.home"){  // the Map tab while on the map: back to the plain map
         s->atlas.command=3;s->endHunt();
         s->key_open=s->placing=false;s->selected=kNone;s->toast_ticks=0;

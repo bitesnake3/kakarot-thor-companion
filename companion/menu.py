@@ -170,7 +170,7 @@ def story(idx,ws,asset,hit,go,action,calc,pic,own,txt,rect,choose):
         pic(388,620+38*i,60,44,'',src_bind='kk.wc'+str(i),need_bind=g)
     pic(54,734,400,36,'',src_bind='kk.wMore',need_bind=cond('elseMore',running+' && kk.away'))
     txt(44,660,412,60,'None right now',27,'FFE9C0','c',need_bind=cond('elseNone',running+' && kk.away == 0'))
-    pill(30,786,440,'Show on World Map',action('awaySubs',kind='module',action='kk.awaySubs'),cond('openWorld',running+' && kk.away && kk.worldOpen == 1'))
+    pill(30,786,440,'Open World Map',action('kk_world',kind='flag',flag='cmd.world',value=240),cond('openWorld',running+' && kk.away && kk.worldOpen == 1'))
     # Right: the chosen one.
     titled(own,496,150,714,624)
     pic(520,156,676,56,'',src_bind='kk.chapter')

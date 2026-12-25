@@ -291,7 +291,7 @@ bool PaletteSample(Instance& inst, const game::Mem& m) {
     const auto& r=inst.route;
     {
         const auto world=game::U(I(h,"ue.world"));
-        pulse=inst.veil.Update(m,r.goal>=4||(inst.atlas.drive&&inst.atlas.drive!=13&&inst.atlas.drive!=2),game::U(I(h,"pc.field")),game::Mem::Heap(world)?m.P(world+0x170):0,
+        pulse=inst.veil.Update(m,r.goal>=4,game::U(I(h,"pc.field")),game::Mem::Heap(world)?m.P(world+0x170):0,
             top>0?game::U(top):0,world==inst.currentWorld&&I(h,"fight.count")<=0,pulse);
         PubI(h,"kk.veil",inst.veil.on);
 #ifdef KK_PROBE

@@ -58,15 +58,10 @@ def menu_rules(action,calc):
     # The module checks the active page, world, menu and cursor before each step.
     rules=[]
     for i,key in enumerate(('Plus','DDown','A','X','B','DUp'),1):
-        extra=' || kk.worldPulse == 2' if key=='X' else ''
-        gate=calc('route.'+key,f'pc.pad && (kk.pulse == {i} || kk.atPulse == {i}{extra})')
+        gate=calc('route.'+key,f'pc.pad && kk.pulse == {i}')
         rules.append(dict(flag='cmd.open',action=action('route.'+key,kind='button',button=key,frames=6,enabled_bind=gate),every_ms=16))
     calc('route.normal','kk.holding || kk.returning || (pc.pad && kk.picking) ? @flag:cmd.open : pc.pad && (kk.opening || @flag:cmd.open % 1000 > 990) && @flag:cmd.open % 1000 > 1 ? @flag:cmd.open - 1 : 0')
-    calc('route.keep','kk.atDrive ? 1 : route.normal')
-    # A trip on the companion's own map needs the rules above: they run while cmd.open is set.
-    drag=calc('route.drag','pc.pad && pc.top == 0 && @flag:cmd.open == 0 && kk.atDrive')
-    rules.append(dict(flag='cmd.wake',action=action('route.swap',kind='flag',flag='cmd.open',value=1,enabled_bind=drag),every_ms=16))
-    rules.append(dict(flag='cmd.open',action=action('route.done',kind='flag',flag='cmd.open',value='$route.keep'),every_ms=16))
+    rules.append(dict(flag='cmd.open',action=action('route.done',kind='flag',flag='cmd.open',value='$route.normal'),every_ms=16))
     return rules
 
 def common(calc):
