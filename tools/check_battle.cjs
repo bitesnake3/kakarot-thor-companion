@@ -45,4 +45,12 @@ for (const w of [bars[0]]) {
 check('defeat with stale enemy roster',{...field,'fight.hp':0},0);
 check('victory',{...field,'fight.count':0},0);
 check('invalid roster',{...field,'fight.count':5},0);
+// The Z Combo button is there while the game's prompt is, with or without supports, and once.
+{
+ const P=M.pages.find(p=>p.id==='fight').widgets.filter(w=>w.on_tap==='tap.Z');
+ const n=(c)=>P.filter(w=>visible(w,check('z combo',c,1))).length;
+ assert.equal(P.length,2);assert.equal(n({}),0);assert.equal(n({'kk.zc':1}),1);
+ assert.equal(n({'kk.zc':1,'fight.ally0':77}),1);
+ assert.equal(M.actions['tap.Z'].value,9360);
+}
 console.log('Battle detector checks passed.');

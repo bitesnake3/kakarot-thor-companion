@@ -41,7 +41,7 @@ struct Mem {
 
 struct Ref { int32_t index; U ptr; };
 
-struct Search { double x,y,radius; };
+struct Search { double x,y,radius;bool side=false; };   // side: of a substory (EMapIcon SUBQUEST_*)
 struct Icon { double x, y; int type; };
 struct Quest { double x, y; bool main; };
 struct Mark { double x, y; std::string tex; float w, h; };  // a landmark picture, size in map pixels
@@ -76,6 +76,15 @@ struct State {
     std::vector<Ref> icons_scan, navi_scan, icons, navi, points_scan, points;
     Ref map_scan{-1, 0}, map{-1, 0};
     std::vector<uint8_t> chunk;
+    // Objects of no interest, by slot: nothing is read of them again while the slot holds the same one,
+    // except in every sixteenth pass. Forgotten when a class is found or lost, and when a fight or a
+    // menu begins: those make new objects, and one of them can get the slot and place of an old one.
+    std::vector<uint32_t> dull;U kinds=0;unsigned pass=0;bool fought=false,menu=false;
+    static uint32_t Tag(U o){return uint32_t(o>>3)|1u;}
+    U Kinds()const{
+        U x=0;for(U k:{class_class,bpgc,wbpgc,k_party,k_party01,k_loading,k_demo,k_manager,k_community,k_command,k_table,k_skill,k_point,k_icon,k_navi,k_map})x=x*1099511628211ull+k;
+        return x;
+    }
 
     U Item(const Mem& m, int32_t i) const {
         const U chunk_ptr = m.P(objects + 8ull * (i >> 16));
@@ -106,7 +115,7 @@ struct State {
         return m.ObjName(class_class) == "Class";
     }
 
-    void Step(const Mem& m) {
+    void Step(const Mem& m,bool all=false) {
         if (!ok) {
             if (retry-- > 0) return;
             retry = 300;  // the game may still be starting: look again in five seconds
@@ -121,16 +130,21 @@ struct State {
         const int32_t end = std::min({num, cursor + kPerTick, (cursor | 0xFFFF) + 1});
         const U chunk_ptr = m.P(objects + 8ull * (cursor >> 16));
         chunk.resize(size_t(end - cursor) * 24);
+        if(const U now=Kinds();now!=kinds){kinds=now;dull.clear();}
+        if(dull.size()<size_t(num))dull.resize(size_t(num));
         if (end > cursor && Mem::Heap(chunk_ptr) &&
             m.h->read_memory(m.h->userdata, chunk_ptr + 24ull * (cursor & 0xFFFF), chunk.data(), chunk.size())) {
             for (int32_t i = cursor; i < end; ++i) {
                 U o;
                 std::memcpy(&o, &chunk[size_t(i - cursor) * 24], 8);
                 if (!Mem::Heap(o)) continue;
+                auto& known=dull[size_t(i)];
+                if(!all&&known==Tag(o)&&((unsigned(i)+pass)&15))continue;
+                known=0;
                 const U k = m.P(o + 0x10);
                 if (!k) continue;
                 if (k == class_class || (bpgc && k == bpgc) || (wbpgc && k == wbpgc)) {
-                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) continue;
+                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) { known=Tag(o); continue; }
                     const std::string n = m.ObjName(o);
                     if (n == "BlueprintGeneratedClass") bpgc = o;
                     else if (n == "WidgetBlueprintGeneratedClass") wbpgc = o;
@@ -147,6 +161,7 @@ struct State {
                     else if(n=="DataTable") k_table=o;
                     else if(n=="CompositeDataTable") k_skill=o;
                     else if (n == "Map_MS_C") k_map = o;
+                    else if(!n.empty())known=Tag(o);
                     continue;
                 }
                 if(k==k_demo && !(m.D(o+8)&0x30) && m.P(o+32)==m.P(m.h->get_i64(m.h->userdata,"ue.world",0)+0x128))demo={i,o};
@@ -171,7 +186,10 @@ struct State {
                         if (PartyName(m.ObjName(o)) && (OnScreen(m,o) || !Alive(m,party) || !OnScreen(m,party.ptr))) party={i,o};
                     }
                 }
-                if (k != k_icon && k != k_point && k != k_navi && k != k_map) continue;
+                if (k != k_icon && k != k_point && k != k_navi && k != k_map) {
+                    if(k!=k_demo&&k!=k_manager&&k!=k_community&&k!=k_loading&&k!=k_command&&k!=k_table&&k!=k_skill&&k!=k_party&&k!=k_party01)known=Tag(o);
+                    continue;
+                }
                 if (m.D(o + 8) & 0x30) continue;  // class default object / archetype
                 if (k == k_icon) icons_scan.push_back({i, o});
                 else if (k == k_point) points_scan.push_back({i,o});
@@ -184,7 +202,7 @@ struct State {
             points.swap(points_scan); points_scan.clear();
             icons.swap(icons_scan); navi.swap(navi_scan); map = map_scan;
             icons_scan.clear(); navi_scan.clear(); map_scan = {-1, 0};
-            cursor = 0;
+            cursor = 0;++pass;
         }
     }
 
@@ -233,7 +251,7 @@ struct State {
                     ActorPos(m,m.P(r.ptr+0x20),cx,cy) &&
                     std::none_of(ranges.begin(),ranges.end(),[&](const Search& s){
                         return s.x==cx && s.y==cy && s.radius==radius;
-                    })) ranges.push_back({cx,cy,radius});
+                    })) ranges.push_back({cx,cy,radius,b[0]==72||b[0]==26||b[0]==40||b[0]==47||b[0]==53||b[0]==59});
             }
             if (!b[8] || b[0] == 0 || b[0] >= 70 || b[0] == 20 || b[0] == 21 || b[0] == 29) continue;  // not shown / player / markers
             double x, y;

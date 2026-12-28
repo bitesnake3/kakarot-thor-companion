@@ -110,7 +110,7 @@ struct Motion {
         if(!win||v<330)put("vb",v<130?0:int(2400-1400*out((v-130)/190)));
         if(!win||v<760)put("vc",v<340?0:int(std::lround(1000*(1-.5*std::exp(-(v-340)/80)*std::cos((v-340)/70)))));
         if(!win||v<760)put("vd",int(std::lround(270*(1-out((v-500)/250)))));
-        // Waiting for the game: three lights take turns.
-        if(!in.world)for(int i=0;i<3;++i)hop("ml"+std::to_string(i),std::fmod(now+1200-160*i,1200),30);
+        // Waiting for the game: the seven balls take turns.
+        if(!in.world)for(int i=0;i<7;++i)hop("ml"+std::to_string(i),std::fmod(now+1500-150*i,1500),30);
     }
 };

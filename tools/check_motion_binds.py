@@ -14,7 +14,7 @@ walk(json.loads(text))
 s=open('native/kk/kk_motion.inc').read()
 names=set()
 for n,more in re.findall(r'\b(?:put|putF|pop|hop|slide)\("(\w+)"(\+)?',s):
-    names|={n+str(i) for i in range({'mb':7,'mp':2,'ml':3,'mL':5,'mR':5}[n])} if more else {n}
+    names|={n+str(i) for i in range({'mb':7,'mp':2,'ml':7,'mL':5,'mR':5}[n])} if more else {n}
 missing=sorted(names-used)
 print(len(names),'motion values, not used:',missing or 'none')
 sys.exit(bool(missing))

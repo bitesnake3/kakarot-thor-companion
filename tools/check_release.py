@@ -55,6 +55,10 @@ for page,widgets in pages.items():
             assert d['expr'].split('&&',1)[1] in known or not d['expr'].split('&&',1)[1].startswith(('fieldOnly','vlocal'))
     loaded={d['name'] for d in m['derived'] if d.get('expr','').startswith('game.loaded&&')}
     assert all(w.get('need_bind') in loaded|{'g','!game.loaded'} for w in widgets)
+    for w in widgets:  # a list whose gate names nothing never scrolls (Items, 1.36 to 1.42.3)
+        if isinstance(w.get('scroll'),dict):
+            for k in ('show_bind',):
+                assert w['scroll'][k] in loaded,(page,w['scroll']['id'],w['scroll'][k])
 actions = m['actions']
 assert not any(name.startswith('test') for name in actions)
 assert 'kk.openMap' not in actions
@@ -132,7 +136,7 @@ tracking=m['derived']
 for point in tracking:
     assert len(point.get('expr','').encode()) <= 4096, point['name']
 assert dict(name='fight.route',hold_last_nonzero='fight.active',hold_gate='ue.world') in tracking
-assert m['page_binds'] == [dict(point='game.loaded',equals=0,when_equal=dict(page='live')),
+assert m['page_binds'] == [dict(point='game.stay',equals=0,when_equal=dict(page='live')),
     dict(point='fight.route', equals=1,
     when_equal=dict(page='fight'), when_not_equal=dict(page='live'))]+[dict(point='kk.nav',equals=i,when_equal=dict(page=d)) for i,d in enumerate(tabs+['victory'],1)]
 for rule in m['enforce']:

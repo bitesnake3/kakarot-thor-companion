@@ -79,7 +79,7 @@ void Faces(Instance& s,const game::Mem& m,int chosen){
 #endif
         }
         const int slot=int(I(h,"@flag:slotPick"));
-        if(i==(slot<=8?0:slot<=10?1:2))PubT(h,"kk.faceO",show);
+        if(i==SlotOwner(slot))PubT(h,"kk.faceO",show);
     }
 }
 
@@ -520,10 +520,21 @@ void Loadout(const game::Mem& m, Instance& s) {
     // challenges swap it, and the save keeps the usual one. Its rows are X Y A B: flags, then the FName.
     game::U held[4]{};
     if(lead>=0)m.Read(records+0x100+lead*0x300,held);
-    if(hud&&(I(h,"fight.count")>0||(I(h,"fight.enemyVisibility")==3&&!NoFoe(h)))){
+    // After a fight that list keeps the moves of whoever fought last, also when a scene has changed the
+    // leader since. So it counts on the battle page only (fight.active is not to be had here).
+    const char* where=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
+    const bool battle=where&&!std::strcmp(where,"fight");
+    if(hud&&battle&&(I(h,"fight.count")>0||(I(h,"fight.enemyVisibility")==3&&!NoFoe(h)))){
         game::U shown[4]{};bool any=false;
         for(int i=0;i<4;++i){shown[i]=m.P(command.ptr+0xa44+i*0x28);any|=shown[i]!=0&&!SkillId(s,m,shown[i]).empty();}
-        if(any){held[1]=shown[0];held[2]=shown[1];held[0]=shown[2];held[3]=shown[3];}
+        // The game fills it in again a second or two into the fight. Until then it can be exactly what another
+        // fighter has equipped: a leftover. Challenges have lists of their own.
+        const game::U list[4]{shown[2],shown[0],shown[1],shown[3]};
+        if(any&&std::memcmp(list,held,sizeof held))for(int slot=0;slot<40&&any;++slot){
+            game::U other[4]{};
+            if(slot!=lead&&m.Read(records+0x100+slot*0x300,other)&&!std::memcmp(list,other,sizeof other))any=false;
+        }
+        if(any)std::copy(list,list+4,held);
     }
     LAP("L recap");
     progress::Costs(s,m,held);
@@ -642,12 +653,47 @@ void Loadout(const game::Mem& m, Instance& s) {
             publish("as"+key,move,318,46,27,'c');publish("rw"+key,move,560,64,31);
         }
     }
-    // The slot opened under Attacks: 1-4 attacks, 5-8 transformations (X Y A B), 9-12 assists.
+    // The Super Attacks of the support whose page is open.
+    {
+        const int other=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):-1;
+        const bool own=HasPalette(other);
+        PubI(h,"kk.own",own);
+        for(int j=0;j<4;++j){
+            const std::string k(1,"AXYB"[j]);game::U pair=0;
+            if(own)m.Read(records+0x100+other*0x300+8*j,pair);
+            publish("rwM"+k,own?name(pair,false):Label{"","",true},470,64,30);
+            uint8_t kind=0;float cost=0;
+            if(const auto at=s.costs.find(pair);pair&&at!=s.costs.end()){m.Read(at->second+0x20,kind);m.Read(at->second+0x1c,cost);}
+            PubI(h,"kk.iconM"+k,kind==1?0:kind>2&&kind<6?2:1);
+            PubT(h,"kk.n.kM"+k,cost>0&&cost<=100000?Text(110,60,31,'r',"A9EEFF","s1d0b04",std::to_string(int(std::ceil(cost)))):"");
+        }
+    }
+    // The game's own Z Combo prompt, "L + R", in the command palette (+0x6e8): visible (3) while it can be
+    // used and at no other time. During the attack the whole palette goes away, not the prompt. Its label (+0x3e8) is in the game's language, and says so when a story
+    // sold separately has another team attack there.
+    {
+        const auto bar=hud?ptr(command.ptr,0x6e8):0;uint8_t seen=1,list=1;float alpha=0;
+        if(game::Mem::Heap(bar)){m.Read(command.ptr+0xc3,list);m.Read(bar+0x11c,alpha);}
+        const bool there=game::Mem::Heap(bar)&&battle&&m.Read(bar+0xc3,seen)&&seen==3&&list==3;
+        // After a combo the palette comes back with the old prompt still marked visible for some seconds, but
+        // faded out: the last number of its colour (+0x110) is its opacity.
+        s.teamTicks=there&&alpha>.5f?std::min(s.teamTicks+1,60):0;
+        const bool up=s.teamTicks>=4;
+        PubI(h,"kk.zc",up);PubI(h,"kk.zcFrame",up?(s.ticks/3)%24:0);
+        if(up){
+            const auto label=ptr(ptr(ptr(bar,0x3e8),0x4c0),0x128);
+            auto t=game::Mem::Heap(label)?PaletteString<64>(m,label+40):std::string();
+            if(t.empty()||t.size()>24)t="Z Combo";
+            PubT(h,"kk.zcText",Text(272,72,54,'c',"FFFFFF","o7A1204",t));PubT(h,"kk.zcBig",Text(286,100,57,'c',"FFFFFF","o7A1204",t));
+        }
+    }
+    // The slot opened under Attacks: 1-4 attacks, 5-8 transformations (X Y A B), 9-12 assists, 13-20 the
+    // Super Attacks of the two supports.
     const int open=int(I(h,"@flag:slotPick"));
-    if(open>=1&&open<=12){
+    if(open>=1&&open<=20){
         constexpr int order[]={1,2,0,3};
         const int i=(open-1)%4;
-        const auto now=open<=8?describe(lead,(open>4?0x150:0)+8*order[i],open>4):describe(actorSlot(i<2?"fight.ally0":"fight.ally1"),0xe0+8*(i%2),false);
+        const auto now=open<=8?describe(lead,(open>4?0x150:0)+8*order[i],open>4):open>12?describe(actorSlot(open<=16?"fight.ally0":"fight.ally1"),8*order[i],false):describe(actorSlot(i<2?"fight.ally0":"fight.ally1"),0xe0+8*(i%2),false);
         PubT(h,"kk.slotNow",draw(now,610,56,34,"FFF9ED","s190900"));
     }
     LAP("L allies");

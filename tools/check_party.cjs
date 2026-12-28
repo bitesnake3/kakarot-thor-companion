@@ -3,7 +3,7 @@ const {M,snapshot,visible,press}=require('../build/engine.cjs');
 const data=require('../companion/skilltree.json');
 const pages=Object.fromEntries(M.pages.map(p=>[p.id,p.widgets]));
 const code=s=>Buffer.from(s).readUInt32LE();
-const solo={'kk.tPick':0,'kk.tFit':0,'kk.tRoster':0,'kk.eOpen':0,'kk.eShow':0,'kk.ePick':0,'kk.canLearn':0,'kk.review':0,'kk.learnError':0,'kk.quick':0,'kk.learnedForm':0,'kk.lead':7,'kk.ally0':0,'kk.ally1':3,'fight.faceCode':code('Pcl0'),'fight.ally0':0,'fight.ally1':0,
+const solo={'kk.own':0,'kk.tPick':0,'kk.tFit':0,'kk.tRoster':0,'kk.eOpen':0,'kk.eShow':0,'kk.ePick':0,'kk.canLearn':0,'kk.review':0,'kk.learnError':0,'kk.quick':0,'kk.learnedForm':0,'kk.lead':7,'kk.ally0':0,'kk.ally1':3,'fight.faceCode':code('Pcl0'),'fight.ally0':0,'fight.ally1':0,
  'kk.lvLead':1,'kk.lvPick':1,'pc.field':1,'pc.top':0,
  'ue.world':1,'ue.pawn':2,'fight.hero':2,'fight.hp':5317,'fight.enemyVisibility':1,
  'fight.top':0,'fight.target':0,'fight.world':1,'fight.party':0,
@@ -83,7 +83,9 @@ console.log('Verified '+tested+' tree nodes, labels, costs, loadouts, roster fal
 
 const quick={...full,'kk.quick':1,'kk.quickMore':1,'kk.quickRemove':1,
  ...Object.fromEntries([0,1,2,3,4,5].map(i=>['kk.quickOn'+i,1]))};
-for(let slotPick=1;slotPick<=12;slotPick++){
+for(const [fighter,taps] of [[1,[9,10,13,14,15,16]],[2,[11,12,17,18,19,20]]])
+ assert.deepEqual(slotTaps(view({...full,'kk.own':1},{fighter})),taps);
+for(let slotPick=1;slotPick<=20;slotPick++){
  for(const confirm of [0,1]){
   const inputs={...quick,'kk.quickConfirm':confirm};
   const all=buttons('character',view(inputs,{slotPick})),actions=all.filter(k=>k.startsWith('quick')).map(k=>Number(k.slice(5))).sort((a,b)=>a-b);

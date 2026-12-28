@@ -46,12 +46,12 @@ struct ProbeFile {
 };
 // Test only: where the time of a sample goes.
 struct Lap {
-    std::chrono::steady_clock::time_point at;double sum[40]{},top[40]{};const char* name[40]{};int n=0;
-    void start(){at=std::chrono::steady_clock::now();n=0;}
+    std::chrono::steady_clock::time_point at;double sum[40]{},top[40]{};uint64_t* reads=nullptr;uint64_t before=0,used[40]{};const char* name[40]{};int n=0;
+    void start(){at=std::chrono::steady_clock::now();n=0;before=reads?*reads:0;}
     void operator()(const char* what){
         const auto now=std::chrono::steady_clock::now();
         const double us=std::chrono::duration<double,std::micro>(now-at).count();at=now;
-        if(n<40){name[n]=what;sum[n]+=us;top[n]=std::max(top[n],us);++n;}
+        if(n<40){name[n]=what;sum[n]+=us;top[n]=std::max(top[n],us);if(reads){used[n]+=*reads-before;before=*reads;}++n;}
     }
 } lap;
 #define LAP(x) lap(x)
@@ -66,6 +66,7 @@ void Log(const EdenDsmodHostApi* host, uint32_t level, const std::string& msg) {
     if (host && host->log) host->log(host->userdata, level, ("KK: " + msg).c_str());
 }
 
+#include "kk_pages.inc"
 #include "kk_points.inc"
 #include "kk_game.inc"
 
@@ -536,6 +537,7 @@ struct Instance {
     int formGlow[4]{};
     game::U blockedForm[4]{};
     int swapFrom=0,swapTo=0;
+    int teamTicks=0;                                // how long the Z Combo prompt has been drawn
     game::U lastTarget=0;
     double hpTrail=0;
     int lineRequest=0,lineAge=0,targetPulse=0,readyTicks[4]{};
@@ -601,6 +603,11 @@ struct Instance {
     bool learnedForm=false;
     struct StoryScreen {
         int story=0;
+        bool loading=false;int arriving=0;     // a load is over, but the player has no control yet
+        bool armed=false,soft=false;int quiet=0;float height=0;       // the player walked, then lost control with nothing else open
+        bool holding=false;int talk=0,free=0,lost=0;  // a scene runs until the player has control again
+        // Who gets the buttons: the controller's own list of named inputs, each with an on/off byte.
+        struct Inputs { game::U pc=0,move=0,field=0,talk=0,event=0,demo=0,menu=0,common=0,fade=0;std::vector<game::U> own;std::vector<std::pair<std::string,game::U>> all;int age=0; } in;   // own: menus, minigames, windows
         bool cinematic=false,encounter=false;  // encounter: the camera flies to the enemies
         void Update(const game::Mem&,const game::State&,game::U,int);
     } story;
@@ -608,6 +615,7 @@ struct Instance {
     game::Ref objectiveRef{-1,0};
     std::string objective;
     EdenDsmodHostApi sampleHost{};
+    Pages pages;
     kkpoints::Reader points;        // the data points (kk_points.inc), published first every tick
     CommunityState community;
     std::map<std::string,std::string> progressText;
@@ -625,6 +633,7 @@ struct Instance {
     unsigned ticks = 0, menuSearch = 0, mapSearch = 0;
     game::U currentWorld = 0;
     std::vector<game::Search> ranges,retired;
+    std::map<game::U,int> sideSteps;                // substory -> step, when its areas were last looked at
     game::U phaseKey=0;
     unsigned phaseStep=0;
     int lastHeading=-1;
@@ -740,6 +749,12 @@ bool NoFoe(const EdenDsmodHostApi* h){
     const auto shown=I(h,"fight.enemyVisibility");
     return shown==1||(shown==3&&I(h,"fight.count")==0&&I(h,"fight.target")==0&&F(h,"fight.enemyMax")==0);
 }
+// Whose slot is open on the Attacks page: 1-8 the leader's, 9-10 and 13-16 the first support's (assists,
+// Super Attacks), 11-12 and 17-20 the second one's.
+int SlotOwner(int pick){return pick<=8?0:pick<=10||(pick>=13&&pick<=16)?1:2;}
+// Records 5 to 11 are the fighters that can only support (Krillin, Tien...): the game gives them no
+// Super Attacks of their own to choose, only the two assists.
+bool HasPalette(int record){return record>=0&&(record<5||record>=12);}
 // The fighter whose pages are shown: 0 the leader, 1 and 2 the supports. The choice outlives the support it
 // was made for (a new part of the story, an intermission), and then the leader counts, as pc.choice in party.py does.
 int Chosen(const EdenDsmodHostApi* h){
@@ -839,7 +854,7 @@ void PressSample(Instance& s,const EdenDsmodHostApi* h){
     else{in.zone=s.motion.zone;in.quest=s.motion.quest;}
     const auto pick=I(h,"kk.tPick");
     in.window=tree&&(pick>=10000||yes("kk.eOpen"));in.panel=tree&&pick>0&&pick<10000;
-    in.world=yes("ue.world")&&yes("ue.pawn")&&!yes("kk.loading");
+    in.world=yes("ue.world")&&yes("ue.pawn")&&!yes("kk.loading")&&I(h,"kk.scene")!=1;
     in.dot=yes("kk.subDot")||yes("kk.awayDot");in.skills=int(std::max<int64_t>(0,I(h,"kk.skills")));
     in.balls=unsigned(s.balls);
     in.hero=game::U(std::max<int64_t>(0,I(h,"fight.hero")));
@@ -884,17 +899,22 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     auto world=game::U(I(h,"ue.world"));
     if (game::Mem::Heap(world) && world!=s->currentWorld) {
         s->endHunt();s->currentWorld=world;
-        s->ranges.clear(); s->icons.clear(); s->quests.clear(); s->marks.clear(); s->map_row.clear();s->retired.clear();s->phaseKey=0;s->lastHeading=-1;s->destinations=false;s->scale=s->focusScale=0;
+        s->ranges.clear(); s->icons.clear(); s->quests.clear(); s->marks.clear(); s->map_row.clear();s->retired.clear();s->sideSteps.clear();s->phaseKey=0;s->lastHeading=-1;s->destinations=false;s->scale=s->focusScale=0;
         s->game.points.clear(); s->game.points_scan.clear();
         s->game.icons.clear(); s->game.icons_scan.clear();
         s->game.navi.clear(); s->game.navi_scan.clear();
         s->game.map=s->game.map_scan={-1,0}; s->game.k_map=0; s->game.cursor=0;
         s->tracked=s->selected=kNone; s->grace=0; s->mapSearch=100;
     }
+    {
+        const bool fight=I(h,"fight.active")==1||I(h,"fight.count")>0,menu=I(h,"pc.top")>0;
+        if((fight&&!s->game.fought)||(menu&&!s->game.menu))s->game.dull.clear();
+        s->game.fought=fight;s->game.menu=menu;
+    }
     s->game.Step(mem);
     if (s->mapSearch && AreaFromPoints(h)>=0) {
         --s->mapSearch;
-        for(int i=0;i<4;++i) s->game.Step(mem);
+        for(int i=0;i<4;++i) s->game.Step(mem,true);
     }
     LAP("scan");
     s->story.Update(mem,s->game,world,s->ticks);
@@ -904,16 +924,17 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         const bool on=s->game.ok&&s->game.Loading(mem);
         s->loadTicks=on?s->loadTicks+(I(h,"ue.pawn")>0):0;
         const bool loading=on&&s->loadTicks<1200;
-        PubI(h,"kk.loading",loading);
-        // Three different Dragon Balls for every wait. The same three stay until it is over.
-        if(loading||!(world>0&&I(h,"ue.pawn")>0)){
+        s->story.loading=loading;
+        PubI(h,"kk.loading",loading||s->story.arriving>0);
+        // All seven Dragon Balls, in a new order for every wait and every scene. It stays until that is over.
+        if(loading||s->story.cinematic||!(world>0&&I(h,"ue.pawn")>0)){
             if(s->awayTicks>60){
                 std::random_device seed;
                 for(int i=0;i<7;++i)std::swap(s->waitBalls[i],s->waitBalls[i+int(seed()%unsigned(7-i))]);
             }
             s->awayTicks=0;
         }else ++s->awayTicks;
-        for(int i=0;i<3;++i)PubT(h,"kk.waitBall"+std::to_string(i),"module:kk:ball:"+std::to_string(s->waitBalls[i])+":1:96");
+        for(int i=0;i<7;++i)PubT(h,"kk.waitBall"+std::to_string(i),"module:kk:ball:"+std::to_string(s->waitBalls[i])+":1:96");
     }
     LAP("story");
     // The field manager owns the displayed radar. The object scan can also
@@ -940,7 +961,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     if (editing || I(h,"pc.top")<=0 || I(h,"pc.topVis")!=1) s->menuSearch=0;
     else if (s->menuSearch<100) {
         ++s->menuSearch;
-        for (int i=0;i<5;++i) s->game.Step(mem);
+        for (int i=0;i<5;++i) s->game.Step(mem,true);
     }
     if (s->game.ok != was || (!s->game.ok && s->game.retry == 300)) Log(h, EDEN_DSMOD_LOG_INFO, "game map " + std::string(s->game.ok ? "found: " : "not found: ") + s->game.why);
     LAP("menu scan");
@@ -964,11 +985,28 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
                     if(x==1||x==2)++unlocked;
                 }
                 s->destinations=unlocked>=2;
-                const auto id=mem.P(save+0x51458);
-                const auto phase=mem.D(save+0x51460);
-                if(s->phaseKey && (s->phaseKey!=id||s->phaseStep!=phase))
-                    s->retired.insert(s->retired.end(),prior.begin(),prior.end());
+                // The game leaves the marker of a search area switched on when the quest is past it. So
+                // when a quest takes a step, the areas of its kind from before that step are over.
+                const auto at=save+progress::CurrentQuest(s->story.story);
+                const auto id=mem.P(at);
+                const auto phase=mem.D(at+8);
+                auto retire=[&](bool side){for(auto& a:prior)if(a.side==side)s->retired.push_back(a);};
+                if(s->phaseKey && (s->phaseKey!=id||s->phaseStep!=phase))retire(false);
                 s->phaseKey=id;s->phaseStep=phase;
+                const auto list=mem.P(save+0x508a8);const unsigned count=mem.D(save+0x508b0);
+                static thread_local std::vector<uint8_t> raw;
+                if(count<=1024)raw.resize(count*0x48);
+                if(count<=1024&&(!count||(game::Mem::Heap(list)&&h->read_memory(h->userdata,list,raw.data(),raw.size())))){
+                    std::map<game::U,int> steps;
+                    for(unsigned i=0;i<count;++i){
+                        game::U key;int step;std::memcpy(&key,&raw[i*0x48],8);std::memcpy(&step,&raw[i*0x48+8],4);
+                        steps[key]=step;
+                    }
+                    bool moved=false;    // a new substory alone does not end anything
+                    for(auto& [key,step]:s->sideSteps){const auto now=steps.find(key);if(now==steps.end()||now->second!=step)moved=true;}
+                    if(moved)retire(true);
+                    s->sideSteps.swap(steps);
+                }
             }
             auto contains=[](const auto& v,const game::Search& a){
                 return std::any_of(v.begin(),v.end(),[&](auto& b){return a.x==b.x&&a.y==b.y&&a.radius==b.radius;});
@@ -1481,17 +1519,17 @@ void SampleSafe(void* p, const EdenDsmodHostApi* h) {
 #endif
 #ifdef KK_PROBE  // test only: what a sample costs
         static double sum=0,worst=0;static int count=0;
-        const auto t0=std::chrono::steady_clock::now();lap.start();
+        const auto t0=std::chrono::steady_clock::now();lap.reads=&s->pages.system;lap.start();
 #endif
-        Sample(p, h);
+        { Pages::Sampling reading(s->pages,h); Sample(p,&s->pages.host); }
         LAP("rest");
 #ifdef KK_PROBE
         const double us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t0).count();
         sum+=us;worst=std::max(worst,us);
         if(++count==300){
             const char* page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
-            std::ofstream("kk-cost.txt",std::ios::app)<<(page?page:"-")<<' '<<int(sum/count)<<" us avg, "<<int(worst)<<" worst";
-            {std::ofstream o("kk-cost.txt",std::ios::app);for(int i=0;i<lap.n;++i){o<<" | "<<lap.name[i]<<' '<<int(lap.sum[i]/count)<<'/'<<int(lap.top[i]);lap.sum[i]=lap.top[i]=0;}o<<'\n';}
+            std::ofstream("kk-cost.txt",std::ios::app)<<(page?page:"-")<<' '<<int(sum/count)<<" us avg, "<<int(worst)<<" worst, reads "<<s->pages.asked/count<<" system "<<s->pages.system/count<<" bytes "<<s->pages.copied/count;s->pages.asked=s->pages.system=s->pages.copied=0;
+            {std::ofstream o("kk-cost.txt",std::ios::app);for(int i=0;i<lap.n;++i){o<<" | "<<lap.name[i]<<' '<<int(lap.sum[i]/count)<<'/'<<int(lap.top[i])<<'/'<<lap.used[i]/count;lap.sum[i]=lap.top[i]=0;lap.used[i]=0;}o<<'\n';}
             sum=worst=0;count=0;
         }
         if (ProbeFile("kk-throw").good()) throw 1;                     // test only
@@ -1575,8 +1613,8 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
     if(a=="kk.focus"){s->focusing=!s->focusing;return EDEN_DSMOD_TRUE;}
     if(a.rfind("kk.swap.",0)==0){
         int dest=0;
-        auto group=[](int n){return n<=4?0:n<=8?1:n<=10?2:3;};
-        if(std::sscanf(a.c_str()+8,"%d",&dest)!=1||dest<1||dest>12||arg<1||arg>12||
+        auto group=[](int n){return n<=4?0:n<=8?1:n<=10?2:n<=12?3:n<=16?4:5;};
+        if(std::sscanf(a.c_str()+8,"%d",&dest)!=1||dest<1||dest>20||arg<1||arg>20||
            arg==dest||group(int(arg))!=group(dest)||s->swapFrom)return EDEN_DSMOD_FALSE;
         s->swapFrom=int(arg);s->swapTo=dest;return EDEN_DSMOD_TRUE;
     }

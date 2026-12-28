@@ -8,21 +8,22 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 - **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. Your main objective and your side quest stay in view, with the items the side quest still needs. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
 - **Items**: recovery items, meals, ingredients, materials and gifts. Heal the leader or a support, and set the four battle shortcuts.
-- **Characters**: attacks and transformations, stats, Know-How and the whole Skill Tree, for the leader and both supports. Tap or drag to change attacks, hold to learn a skill, then equip it from the same panel.
+- **Characters**: attacks and transformations, stats, Know-How and the whole Skill Tree, for the leader and both supports. Tap or drag to change attacks, for playable supports their own Super Attacks too, hold to learn a skill, then equip it from the same panel.
 - **Story**: your quests with what to do, items to bring and rewards, and the finished ones. Pin a quest to the map.
 - **Community**: all seven boards. Drag members, see what each one would add, undo, and compare layouts.
-- **Battle**: opens by itself when a fight starts. The locked enemy's exact HP, and super attacks, support attacks, transformations and items as touch buttons. A Victory page shows what you earned.
+- **Battle**: opens by itself when a fight starts. The locked enemy's exact HP, and super attacks, support attacks, transformations and items as touch buttons. A burning **Z Combo** button appears when the game offers one. A Victory page shows what you earned.
 
 Signs tell you when something is waiting: a blue dot for side quests here or in another area, and a red number for skills you can afford.
 
-Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and open their own travel map where the game has one. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, one waiting screen is shown.
+Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and open their own travel map where the game has one. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, and while a scene plays, one waiting screen is shown.
 
 ## Screenshots
 
 Top: the game. Bottom: the companion on the second screen.
 
 <table><tr><td align="center"><img src="screenshots/map.jpg" width="330" alt="Map"><br>Map</td><td align="center"><img src="screenshots/battle.jpg" width="330" alt="Battle"><br>Battle</td></tr>
-<tr><td align="center"><img src="screenshots/world-map.jpg" width="330" alt="World Map"><br>World Map button</td><td align="center"><img src="screenshots/fast-travel.jpg" width="330" alt="Fast Travel in DAIMA"><br>Fast Travel in DAIMA</td></tr></table>
+<tr><td align="center"><img src="screenshots/world-map.jpg" width="330" alt="World Map"><br>World Map button</td><td align="center"><img src="screenshots/fast-travel.jpg" width="330" alt="Fast Travel in DAIMA"><br>Fast Travel in DAIMA</td></tr>
+<tr><td align="center"><img src="screenshots/z-combo.jpg" width="330" alt="Z Combo button"><br>Z Combo button</td><td align="center"><img src="screenshots/scene.jpg" width="330" alt="While a scene plays"><br>While a scene plays</td></tr></table>
 
 The companion alone:
 
@@ -32,7 +33,7 @@ The companion alone:
 <tr><td align="center"><img src="screenshots/items.jpg" width="260" alt="Items"><br>Items</td><td align="center"><img src="screenshots/shortcuts.jpg" width="260" alt="Battle shortcuts"><br>Battle shortcuts</td><td align="center"><img src="screenshots/attacks.jpg" width="260" alt="Attacks"><br>Attacks</td></tr>
 <tr><td align="center"><img src="screenshots/know-how.jpg" width="260" alt="Know-How"><br>Know-How</td><td align="center"><img src="screenshots/skill-tree.jpg" width="260" alt="Skill Tree"><br>Skill Tree</td><td align="center"><img src="screenshots/skill-learn.jpg" width="260" alt="Learning a skill"><br>Learning a skill</td></tr>
 <tr><td align="center"><img src="screenshots/story.jpg" width="260" alt="A side quest"><br>A side quest</td><td align="center"><img src="screenshots/story-done.jpg" width="260" alt="Finished stories"><br>Finished stories</td><td align="center"><img src="screenshots/battle-vegito.jpg" width="260" alt="Fighting as Vegito"><br>Fighting as Vegito</td></tr>
-<tr><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td></tr>
+<tr><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory"><br>Victory</td><td align="center"><img src="screenshots/support-attacks.jpg" width="260" alt="Attacks of a support"><br>Attacks of a support</td></tr>
 </table>
 
 ## Requirements
@@ -42,13 +43,13 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.42.0 was tested on the Eden Duo desktop build. Earlier versions have been used on an AYN Thor.
+Version 1.42.9 was tested on the Eden Duo desktop build. Version 1.42.7 has been used on an AYN Thor.
 
 ## Install
 
 1. Download `010051C0134F8000-Kakarot-<version>.dsmod.zip` from the [Releases page](https://github.com/bitesnake3/kakarot-thor-companion/releases) and copy it to the device.
 2. Install it:
-   - **Peanuts Native:** Settings → Screens → Dual-screen companions → **Install from file**, then pick the `.dsmod.zip`.
+   - **Peanuts Native:** Settings → App → Companions → **Import a file**, then pick the `.dsmod.zip`.
    - **Eden Duo:** open the game's **Add-ons** menu and install the package.
 3. Start the game and load a save. The companion appears on the second screen.
 

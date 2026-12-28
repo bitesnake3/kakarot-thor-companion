@@ -22,6 +22,16 @@ QuestList ReadQuestList(const game::Mem& m,game::U save,int story,bool side){
     }
     return q;
 }
+// The same list for a side quest the player pinned while the game follows another one. The items come
+// from the quest tables, and the bag has the count. Quest items without a place in the bag: have -1.
+QuestList PinnedList(const Instance& s){
+    QuestList q;const auto& pin=s.journal;
+    q.id=pin.id;q.text=pin.caption;
+    auto add=[&](const progress::Goal& g){if(q.lines.size()<4&&g.phase==pin.phase&&pin.id==g.id)q.lines.push_back({g.item,-1,g.num});};
+    if(s.story.story)for(auto& g:progress::awayGoals)add(g);
+    else for(auto& g:progress::goals)add(g);
+    return q;
+}
 // The bag knows ordinary items at once; the panel knows the rest ("3/6").
 void FreshCounts(Instance& s,const game::Mem& m,QuestList& q,game::U panel,bool side){
     for(size_t i=0;i<q.lines.size();++i){
@@ -61,19 +71,29 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
         }
     }
     auto& pin=s.journal;
+    // The banner keeps its last text after a mission, through every scene up to the next objective. The
+    // save drops its record at once, and that record names the quest it belongs to.
+    std::string objective=s.objective;QuestList main;
+    if(viewing&&game::Mem::Heap(pin.save)){
+        main=ReadQuestList(m,pin.save,s.story.story,false);
+        const auto now=progress::Name(m,m.P(pin.save+progress::CurrentQuest(s.story.story)));
+        // Seen in the main story only. In a story sold separately, no record at all proves nothing.
+        if(main.id.empty()?s.story.story==0:main.id!=now){objective.clear();main={};}
+    }
     bool pinned=viewing&&!pin.id.empty();
     bool sub=pinned&&pin.sub&&!pin.caption.empty();
     // Side quest: a blue strip of its own under the main objective, or the only one.
     QuestList side=viewing?ReadQuestList(m,pin.save,s.story.story,true):QuestList{};
     if(!side.id.empty()&&side.text.empty())side.text=side.title;
     const bool other=pinned&&pin.sub&&pin.id!=side.id;   // the player pinned another one: that one stays
-    if(other||side.text.empty())side={};
+    if(other)side=PinnedList(s);
+    if(side.text.empty())side={};
     if(!side.id.empty())sub=false;   // pinned or not, it has its own strip
-    const bool alone=!side.id.empty()&&s.objective.empty(),both=!side.id.empty()&&!alone;
-    bool show=viewing && (!s.objective.empty()||sub||alone||(pinned&&!pin.caption.empty()));
-    QuestList list=side.id.empty()&&viewing?ReadQuestList(m,pin.save,s.story.story,false):side;
+    const bool alone=!side.id.empty()&&objective.empty(),both=!side.id.empty()&&!alone;
+    bool show=viewing && (!objective.empty()||sub||alone||(pinned&&!pin.caption.empty()));
+    QuestList list=side.id.empty()?main:side;
     if(!show)list={};
-    FreshCounts(s,m,list,s.objectiveRef.ptr,!side.id.empty());
+    FreshCounts(s,m,list,other?0:s.objectiveRef.ptr,!side.id.empty());
     const int rows=int(list.lines.size()),open=s.listFold?0:rows;
     PubI(h,"kk.sideOn",both);
     PubT(h,"kk.sideText",both?Msg(1040,60,33,'l',"FFF5DD","-",side.text):"");
@@ -85,7 +105,7 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
         const auto l=on?list.lines[size_t(i)]:QuestList::Line{};const bool ok=l.have>=l.want;
         PubI(h,k+"on",on);PubI(h,k+"ok",on&&ok);
         PubT(h,k+"n",on?Msg(330,50,29,'l',ok?"CFFF8E":"FFF9EA","-",l.row):"");
-        PubT(h,k+"c",on?Text(130,50,28,'r',ok?"CFFF8E":"FFE98A","-",std::to_string(l.have)+" / "+std::to_string(l.want)):"");
+        PubT(h,k+"c",on?Text(130,50,28,'r',ok?"CFFF8E":"FFE98A","-",l.have<0?"Need "+std::to_string(l.want):std::to_string(l.have)+" / "+std::to_string(l.want)):"");
     }
     // Tracking and "Arrived!" bars stand below all of this.
     PubI(h,"kk.drop",(both?72:0)+(open?open*50+16:0));
@@ -103,7 +123,20 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
         const bool there=game::Mem::Heap(at);
         s.notice.Update(s.game,m,there,there?game::Ref{int(m.D(at+12)),at}:game::Ref{-1,0});
     }
+#ifdef KK_PROBE  // test only: what the game holds while quests change
+    if(s.ticks%15==0){
+        static std::ofstream f("kk-quest-trace.txt");
+        const game::U at=pin.save+progress::CurrentQuest(s.story.story);
+        const auto now=game::Mem::Heap(pin.save)?progress::Name(m,m.P(at)):"-";
+        const auto last=ReadQuestList(m,pin.save,s.story.story,false),sideNow=ReadQuestList(m,pin.save,s.story.story,true);
+        const auto field=game::U(I(h,"pc.field")),raw=game::Mem::Heap(field)?m.P(field+0x638):0;
+        uint8_t a=9,b=9;if(raw){m.Read(field+0xc3,a);m.Read(raw+0xc3,b);}
+        const auto pg=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
+        f<<s.ticks<<" page "<<(pg?pg:"-")<<" view "<<viewing<<" scene "<<s.story.cinematic<<" show "<<show<<" now "<<now<<":"<<(game::Mem::Heap(pin.save)?int(m.D(at+8)):-1)
+         <<" last "<<last.id<<"/"<<last.text<<" side "<<sideNow.id<<"/"<<sideNow.text<<" n"<<sideNow.lines.size()<<" vis "<<int(a)<<int(b)<<" on "<<(raw?int(game::State::OnScreen(m,field)):-1)<<" text ["<<s.objective<<"] pin "<<pin.id<<std::endl;
+    }
+#endif
     PubI(h,"kk.hasObjective",show);
     int w=pinned&&!amount.empty()?770:1040;
-    PubT(h,"kk.mapObjective",!show?"":alone?Msg(w,60,33,'l',"FFF5DD","-",side.text):sub||s.objective.empty()?Msg(w,60,33,'l',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",s.objective));
+    PubT(h,"kk.mapObjective",!show?"":alone?Msg(w,60,33,'l',"FFF5DD","-",side.text):sub||objective.empty()?Msg(w,60,33,'l',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",objective));
 }

@@ -194,7 +194,25 @@ class Screen:
             label=self.ws.pop();self.slot([x,y,385,84],j+5,have,label)
         self.txt(456,700,756,70,'New ones come with the story and the Skill Tree.',28,'FFE9C0','c',self.cond(lead+' && pc.forms == 0'))
         for i in range(2):
-            g=self.calc('pc.help'+str(i),f'pc.choice == {i+1}')
+            # A playable fighter has the same four Super Attacks here as when leading, then the two assists.
+            four=self.calc('pc.four'+str(i),f'pc.choice == {i+1} && kk.own')
+            self.head(216,'Super Attacks','Ki',four)
+            for j,k in enumerate('XYAB'):
+                y=266+92*j
+                self.own(446,y,chrome.row(776,88),four)
+                self.choices([458,y+3,80,80],'kk.iconM'+k,[f'module:kk:cn:80:2:{n}' for n in (0,1,5)],four)
+                self.img([1088,y+13,110,60],'',four,src_bind='kk.n.kM'+k)
+                self.img([556,y+11,470,64],'',four,src_bind='kk.rwM'+k)
+                label=self.ws.pop();self.slot([446,y,776,88],13+4*i+j,four,label)
+            self.head(642,'Support Attacks',None,four)
+            for j,k in enumerate(('XY','AB')[i]):
+                y=690+j*96
+                self.own(446,y,chrome.row(776,92),four)
+                self.own(460,y+17,chrome.assist(76,58),four)
+                self.txt(460,y+17,76,58,str(j+1),30,'FFFFFF','c',four)
+                self.img([566,y+14,560,64],'',four,src_bind='kk.rwR'+k)
+                label=self.ws.pop();self.slot([446,y,776,92],9+2*i+j,four,label)
+            g=self.calc('pc.help'+str(i),f'pc.choice == {i+1} && kk.own == 0')
             self.head(216,'Support Attacks',None,g)
             for j,k in enumerate(('XY','AB')[i]):
                 y=270+j*108
@@ -212,11 +230,11 @@ class Screen:
         who='pc.who' if know else 'pc.owner'
         if not know:
             pick='@flag:slotPick'
-            self.calc('pc.owner',pick+' <= 8 ? fight.who : '+pick+' <= 10 ? fight.ally0Who : fight.ally1Who')
+            self.calc('pc.owner',pick+' <= 8 ? fight.who : '+pick+' <= 10 || ('+pick+' >= 13 && '+pick+' <= 16) ? fight.ally0Who : fight.ally1Who')
         self.own(0,0,chrome.ui('pick'),g)
         self.lettering(who,g)
         self.own(552,20,chrome.plate(662,104),g)
-        names=[f'Know-How {i}' for i in range(9)] if know else ['']+[f'Super Attack {i+1}' for i in range(4)]+[f'Transformation {i+1}' for i in range(4)]+[f'Support Attack {i%2+1}' for i in range(4)]
+        names=[f'Know-How {i}' for i in range(9)] if know else ['']+[f'Super Attack {i+1}' for i in range(4)]+[f'Transformation {i+1}' for i in range(4)]+[f'Support Attack {i%2+1}' for i in range(4)]+[f'Super Attack {i%4+1}' for i in range(8)]
         self.choices([586,26,590,40],self.calc('pc.'+flag,'@flag:'+flag),[text(590,40,26,n,'FFE98A','l','s190900') for n in names],g)
         self.img([586,62,610,56],'',g,src_bind='kk.passCurrent' if know else 'kk.slotNow')
         done=self.pick(flag,0)

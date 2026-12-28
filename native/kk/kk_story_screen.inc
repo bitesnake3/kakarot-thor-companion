@@ -24,16 +24,101 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
            playing.count<=playing.capacity&&playing.capacity<=1024&&m.D(playing.data))
             cinematic=true;
     }
+    bool own=true;std::string camera;   // the player's own camera
     if(!cinematic&&Mem::Heap(pc)){
         auto target=ptr(ptr(pc,0x2c8),0x10c0);
         auto cls=ptr(target,16);
         if(Mem::Heap(cls)){
             auto name=m.ObjName(cls);
             encounter=name=="ViewActorEncounter";
+            own=name=="ViewActorNormal"||name=="ViewActorFlyPlayer";camera=name;
             cinematic=name=="CameraActorIngameDemo"||name=="CineCameraActor"||
                       name=="ViewActorTalkFocus"||name=="ViewActorCookDemo"||
                       name=="ViewActorSubQuest";
         }
+    }
+#ifdef KK_PROBE  // test only: the camera in use, and what the controller lets the player do
+    if(ticks%10==0){
+        static std::ofstream f("kk-scene-trace.txt");
+        const auto target=ptr(ptr(pc,0x2c8),0x10c0);uint32_t bits[4]{};if(Mem::Heap(pc)){bits[0]=m.D(pc+0x5b8);}
+        const auto pawn=game::U(I(m.h,"ue.pawn")),field=game::U(I(m.h,"pc.field"));uint8_t v=9;if(Mem::Heap(field))m.Read(field+0xc3,v);
+        struct { game::U data; int32_t count,capacity; } playing{};if(Mem::Heap(demo))m.Read(demo+0x138,playing);
+        f<<ticks<<" world "<<m.ObjName(world)<<" target "<<(Mem::Heap(target)?m.ObjName(ptr(target,16)):"-")<<(target&&target==pawn?" PAWN":"")
+         <<" demo "<<playing.count<<" cine "<<cinematic<<" enc "<<encounter<<" top "<<(I(m.h,"pc.top")>0?m.ObjName(ptr(game::U(I(m.h,"pc.top")),16)):"-")<<" fight "<<I(m.h,"fight.count")<<" field "<<int(v)<<" load "<<I(m.h,"kk.loading")<<std::endl;
+    }
+#endif
+    // A scene starts with a line in the field HUD's dialogue window (+0x618, Field_Talk_Win_C, visible
+    // = 3), with a scene camera or with the scene input. Between two lines, in a camera change, in a
+    // fade and in a load none of those has to be there. So it ends only when the player can walk or
+    // is in a menu again: that is the enabled byte (+0x201) of the controller's named inputs (+0x770).
+    {
+        if(pc!=in.pc||--in.age<=0){
+            in={};in.pc=pc;in.age=60;
+            struct { game::U data; int32_t count,capacity; } list{};
+            if(Mem::Heap(pc)&&m.Read(pc+0x770,list)&&Mem::Heap(list.data)&&list.count>0&&list.count<=64&&list.count<=list.capacity)
+                for(int i=0;i<list.count;++i){
+                    const auto o=m.P(list.data+8*i);game::U key=0;
+                    if(!Mem::Heap(o)||!m.Read(o+24,key))continue;
+                    const auto n=progress::Name(m,key);
+#ifdef KK_PROBE
+                    in.all.push_back({n,o});
+#endif
+                    if(n=="Move")in.move=o;else if(n=="Field")in.field=o;else if(n=="TALK")in.talk=o;else if(n=="talk_event")in.event=o;
+                    else if(n=="Demo")in.demo=o;else if(n=="MENU")in.menu=o;else if(n=="UI_COMMON")in.common=o;
+                    else if(n=="DURING_FADE")in.fade=o;
+                    // Everything that takes the buttons for something the player does.
+                    if(n!="Move"&&n!="Field"&&n!="TALK"&&n!="talk_event"&&n!="Demo"&&n!="DURING_FADE"&&n!="NOW_LOADING"&&n!="Camera"&&
+                       n!="Action"&&n!="FIELD_RIDE_SELECT"&&n!="DEBUG"&&n!="DebugMenu"&&n.compare(0,5,"ATCmn"))in.own.push_back(o);
+                }
+        }
+        auto on=[&](game::U o){uint8_t v=0;return Mem::Heap(o)&&m.Read(o+0x201,v)&&v==1;};
+        const bool known=in.move&&in.field,fight=I(m.h,"fight.count")>0,top=I(m.h,"pc.top")>0;
+        const auto field=game::U(I(m.h,"pc.field")),win=ptr(field,0x618);uint8_t vis=1;
+        const bool open=Mem::Heap(win)&&m.Read(win+0xc3,vis)&&vis==3&&m.ObjName(ptr(win,16))=="Field_Talk_Win_C";
+        const bool walk=known&&!on(in.fade)&&(on(in.move)||on(in.field));
+        const bool menu=known&&!on(in.talk)&&((top&&on(in.menu))||DirectWorldMap::Open(m,ptr(field,0x5f0)));
+        const bool away=!Mem::Heap(pc)||!Mem::Heap(field)||loading;
+        const auto cls=ptr(pc,16);
+        // Behind a loading screen the window reads as visible too, with nobody talking.
+        const bool line=open&&(!known||on(in.talk)||on(in.event)||(!away&&arriving<=0));
+        talk=line&&!top&&!fight&&!walk?std::min(talk+1,90):0;
+        const bool scene=cinematic||(on(in.demo)&&!walk)||talk>=(known?3:10);
+        // After a load it can take seconds until the first line, or until the player can walk.
+        if(away)arriving=1200;
+        else if(!known||walk||menu||top||fight||scene||holding)arriving=0;
+        else if(arriving>0)--arriving;
+        // A scene begins when the control goes away, well before its first line: talk_event is on at once. A menu, a window, a
+        // minigame or a fight takes the buttons within a few frames: wait for that. On a roof
+        // in a town the game lifts the player back into the air: that takes the control too, no scene does it.
+        float z=height;{const auto root=ptr(game::U(I(m.h,"ue.pawn")),0x148);if(Mem::Heap(root))m.Read(root+0x1f8,z);}
+        const bool lifted=z>height+2;height=z;
+        const bool busy=!known||away||arriving>0||top||fight||encounter||(!walk&&std::any_of(in.own.begin(),in.own.end(),on));
+        if(walk){armed=known&&!busy;quiet=0;}
+        else if(busy){armed=false;quiet=0;}
+        else if(lifted)quiet=0;
+        else if(armed&&!holding&&++quiet>=(on(in.event)||on(in.talk)?2:!own||on(in.fade)?8:15)){holding=soft=true;free=lost=0;}
+        if(soft&&(scene||fight))soft=false;
+        if(soft&&busy&&!walk){holding=soft=false;free=lost=0;}   // it was something else
+        if(fight||(Mem::Heap(cls)&&m.ObjName(cls)=="ATTitleController")){holding=false;free=lost=0;}
+        else if(scene){holding=true;free=lost=0;}
+        else if(holding){
+            // Half a second of control: the next line of the same scene can come right after it.
+            if(away&&!walk)free=0;     // the loading widget can outlive the load itself
+            else if(!known)free+=open?0:2;
+            else if(walk||menu)free+=open?1:4;
+            else free=0;
+            // Never stay for good: 30 seconds without a line, a scene camera or a load. Someone can take
+            // longer to read a pop-up window (UI_COMMON without the World Map), and a scene can go on after it.
+            lost=open||away?0:lost+(on(in.common)?1:4);
+            if(free>=120||lost>=7200){holding=soft=armed=false;free=lost=0;}
+        }
+#ifdef KK_PROBE
+        static std::string last;static std::ofstream f("kk-hold-trace.txt");
+        std::string now=std::string(holding?soft?"SOFT":"HOLD":"free")+" busy "+std::to_string(busy)+" cam "+camera+" cine "+std::to_string(cinematic)+" open "+std::to_string(open)+" walk "+std::to_string(walk)+" menu "+std::to_string(menu)+
+            " away "+std::to_string(away)+" line "+std::to_string(line)+" arr "+std::to_string(arriving>0)+" fade "+std::to_string(on(in.fade))+" demo "+std::to_string(on(in.demo))+" known "+std::to_string(known)+" fight "+std::to_string(fight)+" top "+std::to_string(top);
+        if(!walk){now+=" ON";for(auto& [n,o]:in.all)if(on(o))now+=" "+n;const auto pw=game::U(I(m.h,"ue.pawn"));(void)pw;}
+        if(now!=last){f<<ticks<<" "<<now<<std::endl;last=now;}
+#endif
     }
     if(ticks%6==0){
         auto save=ptr(ptr(instance,0x1ed8),0x100);
@@ -46,6 +131,8 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
         auto pcClass=ptr(pc,16);
         if(Mem::Heap(pcClass)&&m.ObjName(pcClass)=="ATTitleController")story=0;
     }
+    PubI(m.h,"kk.talking",holding);
+    cinematic|=holding;
     PubI(m.h,"kk.scene",cinematic);
     PubI(m.h,"kk.storyId",story);
     PubT(m.h,"kk.storyLogo","module:kk:story:"+std::to_string(story));

@@ -16,7 +16,7 @@ from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS
 
 ROOT=Path(__file__).resolve().parents[1]
 TITLE='010051C0134F8000'
-VERSION='1.42.0'
+VERSION='1.42.9'
 RUNTIME=17
 OUT=ROOT/'out'
 BUILDER=Path(os.environ.get('EDEN_COMPANIONS',ROOT.parent/'eden-duo-companions'))/'tools/build_dualscreen_package.py'
@@ -521,7 +521,7 @@ def build():
                 else:page['widgets'].append(dict(type='image',rect=[int(x),int(y),int(w_),int(h_)],src='module:'+src,color='#FFFFFFFF'))
     shorten()
     # Reset behind the curtain on loss of the player, never on battle entry.
-    controls['page_binds'].insert(0,dict(point='game.loaded',equals=0,when_equal=dict(page='live')))
+    controls['page_binds'].insert(0,dict(point='game.stay',equals=0,when_equal=dict(page='live')))
     # Peanuts Native rt_scan_root scans just 4095 bytes for title_id.
     m=dict(title_id=TITLE,format=1,min_runtime=RUNTIME,name='Kakarot Thor Companion',**controls,preload=field.PRELOAD,map=atlas,
            canvas_w=W,canvas_h=H,background='#FF29150F',nav=False,
@@ -567,7 +567,11 @@ def build():
         for w in page['widgets']:
             for k in ['need_bind','hide_bind','bind']:
                 if w.get(k) in private:w[k]=private[w[k]]
+            if isinstance(w.get('scroll'),dict):  # a list scrolls only while its own gate is on
+                w['scroll']={k:private.get(v,v) if isinstance(v,str) else v for k,v in w['scroll'].items()}
             if w.get('src')=='' and w.get('src_bind'):w.pop('src')
+    left=set(re.findall(r'(?<![.\w@:/])v[a-z]+[0-9]+(?![.\w])',json.dumps(m)))&set(private)
+    assert not left,('renamed, but still used by the old name',sorted(left)[:5])
     OUT.mkdir(exist_ok=True)
     (ROOT/'build').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=os.environ.get('KK_TMP') or ROOT/'build') as tmp:

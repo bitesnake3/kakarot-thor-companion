@@ -2,7 +2,7 @@
 Only virtual controller buttons are used to perform moves.
 """
 from PIL import Image, ImageDraw
-import chrome
+import chrome,fire
 import math
 from field import text,tex,msg
 
@@ -240,6 +240,13 @@ def install(w,asset,action,hit,calc):
                 continue
             fires.append((k,btn,hold,bind))
         steps.append(calc(f+'.next',f'({ready} && @flag:cmd.battle % 100 > 1) ? @flag:cmd.battle - 1 : 0'))
+    # Z Combo: L and R on the same tick. The game refuses it while the fighter is being hit or in the middle
+    # of a combo, so it is pressed again every 30 ticks, for 6 seconds at most. The prompt goes away as soon
+    # as the game has taken it, and that ends the command. Any other button takes over.
+    c='@flag:cmd.battle % 1000'
+    zready='fight.active && kk.intro != 1 && kk.zc == 1 && floor(@flag:cmd.battle / 1000) == 9'
+    rule('Z','Zpressfire',kind='button',button='L+R',frames=20,enabled_bind=calc('cmd.Z.fire',f'{zready} && {c} >= 30 && {c} % 30 == 0'))
+    steps.append(calc('cmd.Z.next',f'({zready} && {c} > 1) ? @flag:cmd.battle - 1 : 0'))
     # One rule per shoulder (or D-pad) press for its whole bank: four commands share it.
     for bank,binds in leads.items():
         bind=calc('cmd.lead'+bank,' || '.join(binds))
@@ -249,7 +256,7 @@ def install(w,asset,action,hit,calc):
         rule(k,k+'pressfire',kind='button',button=btn,frames=hold,enabled_bind=bind)
     rule('battle','step',kind='flag',flag='cmd.battle',value='$'+calc('cmd.next','fight.active && kk.intro == 1 ? @flag:cmd.battle : '+' + '.join(steps)))
     # During the intro and while a press is being retried any other button works and takes over.
-    calc('canTap','fight.active && (@flag:cmd.battle == 0 || kk.intro == 1 || (@flag:cmd.battle < 900 && @flag:cmd.battle % 100 < 90) || (@flag:cmd.battle >= 2000 && @flag:cmd.battle % 1000 < 116))')
+    calc('canTap','fight.active && (@flag:cmd.battle == 0 || kk.intro == 1 || (@flag:cmd.battle < 900 && @flag:cmd.battle % 100 < 90) || (@flag:cmd.battle >= 2000 && @flag:cmd.battle % 1000 < 116) || @flag:cmd.battle > 9000)')
     def tap(k):
         # The game takes a new form only after ZL + ZR have been held a while. PC fights, single presses that
         # worked while surrounded: 8 ticks 0/7, 24 0/17, 30 0/22, 34 27/44, 38 40/62, 58 5/14.
@@ -318,15 +325,19 @@ def install(w,asset,action,hit,calc):
         image([26,y,1188,42],asset(chrome.section(1188)),**opt)
         image([50,y,250,42],text(250,42,27,title,'3F1505'),**opt)
 
+    # The Z Combo button takes the place of both names, only while the game offers it. Everything else stays.
+    zc=calc('zcOn','fight.active && kk.zc == 1')
+    zcTeam=calc('zcTeam',zc+' && fight.solo == 0');zcAlone=calc('zcAlone',zc+' && fight.solo')
     # Two supports. The game keeps their places, so a missing one leaves a gap.
     for i in range(2):
         y=194+104*i
         visible=f'fight.support{i}';show=gate(visible);side=f'mL{i}'
         mark=len(w)
         image([26,y,1188,96],asset(chrome.plate(1188,96)),**show)
-        image([150,y+5,290,42],asset(chrome.ribbon(290,42)),**show)
-        image([176,y+5,240,42],'',src_bind=nick('fight.ally'+str(i)+'Who',240,42,27,'3F1505'),**show)
-        image([176,y+49,250,40],'',src_bind='kk.n.al'+str(i),need_bind=f'fight.ally{i}Valid',**show)
+        named=gate(calc('named'+str(i),visible+' && zcOn == 0'))
+        image([150,y+5,290,42],asset(chrome.ribbon(290,42)),**named)
+        image([176,y+5,240,42],'',src_bind=nick('fight.ally'+str(i)+'Who',240,42,27,'3F1505'),**named)
+        image([176,y+49,250,40],'',src_bind='kk.n.al'+str(i),need_bind=f'fight.ally{i}Valid',**named)
         for q in w[mark:]:q['x_bind']=side
         pulse=dict(x_bind=side,scale_bind='mp'+str(i))
         ring([41,y-12,106,106],chrome.disk(106),**show,**pulse)
@@ -346,6 +357,13 @@ def install(w,asset,action,hit,calc):
             for q in w[mark:]:q['x_bind']=('mL' if j==0 else 'mR')+str(i)
             hit([x-2,y+3,368,90],tap('R'+k),'Assist '+str(j+1),calc('assist'+k+'Tap','canTap && '+on+available('R'+k)))
 
+    for on,r in ((zcTeam,[154,200,290,184]),(zcAlone,[904,2,304,66])):
+        x,y,width,height=r;tall=height>100
+        burning=[asset(f) for f in fire.flame(width,height,24,20 if tall else 14)]
+        left,top,right,bottom=fire.pad(height)
+        image([x-left,y-top,width+left+right,height+top+bottom],burning[0],bind='kk.zcFrame',src_names=burning,**gate(on))
+        image([x+(width-(286 if tall else 272))//2,y+(42 if tall else -3),286 if tall else 272,100 if tall else 72],'',src_bind='kk.zcBig' if tall else 'kk.zcText',**gate(on))
+        hit(r,action('tap.Z',kind='flag',flag='cmd.battle',value=9360),'Z Combo',calc(on+'Tap','canTap && '+on))
     calc('attackCount',' + '.join('fight.'+k+'Set' for k in 'XYAB'))
     calc('formCount',' + '.join('fight.form'+k for k in 'XYAB'))
     # Where the two banks stand: [solo][forms] = first row, step, height, size.

@@ -60,6 +60,8 @@ def install(pages, asset, calc):
     calc('game.intro', 'ue.tens == 50 && ue.ones == 56 && pc.s0.level >= 1 && pc.s0.level <= 5 && kk.board < 0')
     calc('game.loaded', 'kk.scene != 1 && ((kk.returning && ue.world > 0 && pc.top > 0) || ue.world > 0 && ue.pawn > 0 && (fight.active || '
          '(kk.loading != 1 && pc.field > 0 && (kk.ready || (game.intro == 0 && fight.world == ue.world && fight.hp > 0 && fight.hero == ue.pawn)))))')
+    # After a scene the page the player had open comes back. A loss of the player goes to the Map.
+    calc('game.stay', 'game.loaded || kk.talking == 1')
     background = asset(backdrop())
     strip = asset(ribbon())
     for page in pages:
@@ -67,13 +69,18 @@ def install(pages, asset, calc):
         for w in ws:
             need = w.get('need_bind')
             w['need_bind'] = calc('loaded.'+need, 'game.loaded && '+need) if need else 'game.loaded'
+            if isinstance(w.get('scroll'),dict):  # its bar is drawn above everything, this screen too
+                show=w['scroll']['show_bind']
+                w['scroll']=dict(w['scroll'],show_bind=calc('loaded.'+show,'game.loaded && '+show))
         def layer(rect, src, **options):
             image(ws, rect, src, need_bind='!game.loaded', **options)
         layer((0,0,1240,1080), background)
         layer((70,146,1100,600), 'module:kk:story:0', src_bind='kk.storyLogo')
         waiting=dict(hide_bind='kk.scene', keep_min=0, keep_max=0)
-        layer((0,744,1240,122), strip, **waiting)
+        scene=dict(hide_bind='kk.scene', keep_min=1, keep_max=1)
+        layer((0,744,1240,122), strip)
+        layer((160,755,920,100), text(920,100,46,'Waiting for the scene to finish...', 'FFF3CE','c','s180A04'), **scene)
         layer((160,755,920,100), text(920,100,46,'Waiting for game data to load...', 'FFF3CE','c','s180A04'), **waiting)
-        for i in range(3):
-            # Three Dragon Balls from the game's own files, picked by the module for every wait.
-            layer((452+120*i,914,96,96), f'module:kk:ball:{2*i+1}:1:96', src_bind='kk.waitBall'+str(i), y_bind='ml'+str(i), **waiting)
+        for i in range(7):
+            # The seven Dragon Balls from the game's own files, picked by the module for every wait.
+            layer((212+120*i,914,96,96), f'module:kk:ball:{i}:1:96', src_bind='kk.waitBall'+str(i), y_bind='ml'+str(i))

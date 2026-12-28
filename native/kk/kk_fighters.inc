@@ -123,7 +123,7 @@ void Nicks(Instance& s,const game::Mem& m){
     const int chosen=Chosen(h),slot=int(I(h,"@flag:slotPick"));
     const auto& r=s.route;
     auto name=[&](int source)->std::string{
-        int who=source<3?source:source==3?(chosen>=1&&chosen<=2&&actor[chosen]?chosen:0):source==4?(slot<=8?0:slot<=10?1:2):-1;
+        int who=source<3?source:source==3?(chosen>=1&&chosen<=2&&actor[chosen]?chosen:0):source==4?SlotOwner(slot):-1;
         unsigned type=0;std::string code;
         if(who>=0){
             if(!actor[who])return who?"":"Player";

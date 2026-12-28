@@ -27,10 +27,10 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     bool know=page&&!std::strcmp(page,"know");
     int which=Chosen(h);
     int who=(which==1&&ally0>=0)?1:(which==2&&ally1>=0)?2:0;
-    int actor=know?(who==1?ally0:who==2?ally1:lead):pick<=8?lead:pick<=10?ally0:ally1;
+    int actor=know?(who==1?ally0:who==2?ally1:lead):SlotOwner(pick)==0?lead:SlotOwner(pick)==1?ally0:ally1;
     if(know)pick=int(I(h,"@flag:knowPick"));
-    const bool support=!know&&pick>8,form=!know&&pick>4&&!support;
-    int member=know?who:!support?0:pick<=10?1:2;
+    const bool support=!know&&pick>8&&pick<=12,form=!know&&pick>4&&pick<=8;
+    int member=know?who:SlotOwner(pick);
     auto owner=U(I(h,!member?"fight.hero":member==1?"fight.ally0":"fight.ally1"));
     auto disable=[&](){q={};PubI(h,"kk.quick",0);};
     PubI(h,"kk.passEdit",0);
@@ -83,7 +83,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     if(!FieldReady(m,save)||m.ObjName(m.P(save+16))!="ATSaveGame"||!level||level>999||
         (know&&s.passives.empty())){disable();return;}
     PubI(h,"kk.passEdit",know);
-    if(pick<1||pick>(know?count:12)){disable();return;}
+    if(pick<1||pick>(know?count:20)||(!know&&pick>12&&!HasPalette(actor))){disable();return;}
     auto table=know?s.passiveRows:s.skillRows;
     constexpr int displayToSave[4]={1,2,0,3};
     int pos=know?pick-1:support?(pick-1)%2:displayToSave[(pick-1)%4];
