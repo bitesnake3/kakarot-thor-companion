@@ -56,6 +56,11 @@ void Faces(Instance& s,const game::Mem& m,int chosen){
         const std::string big=show;show="module:kk:p:128:"+show;
         PubT(h,"kk.face"+std::to_string(i),show);
         if(!i)PubT(h,"kk.faceBig","module:kk:p:319:"+big);
+        if(auto& r=s.recap;r.show){   // large and small on the Victory page, a single support in the second place
+            // As they were when it opened: the story can go on with somebody else.
+            if(r.face[i].empty()||(!r.held&&id))r.face[i]=big;
+            if(r.team[i].slot>=0)PubT(h,"kk.vf"+std::to_string(i==2&&r.team[1].slot<0?1:i),"module:kk:p:"+std::string(i?"196":"288")+":"+r.face[i]);
+        }
         if(i==(U(I(h,!chosen?"fight.hero":chosen==1?"fight.ally0":"fight.ally1"))?chosen:0)){
             PubT(h,"kk.faceP",show);
             const auto code=game::Mem::Heap(pawn)?FighterCode(m,pawn):"";
@@ -78,41 +83,54 @@ void Faces(Instance& s,const game::Mem& m,int chosen){
             static std::string was;if(was!=code+big+figure){was=code+big+figure;if(auto* f=std::fopen("figure.log","a")){std::fprintf(f,"%s %u %s -> %s\n",code.c_str(),id,big.c_str(),figure.c_str());std::fclose(f);}}
 #endif
         }
-        const int slot=int(I(h,"@flag:slotPick"));
-        if(i==SlotOwner(slot))PubT(h,"kk.faceO",show);
+        if(i==Chosen(h))PubT(h,"kk.faceO",show);
     }
 }
 
-// How many skills the leader can learn right now, for the Character tab. The same test as the
-// Upgrades list, but the cheap parts come first: this runs on every page.
-void SkillAlert(Instance& s,const game::Mem& m,game::U save,int actor){
+// How many skills each of the three can learn right now: the sum on the Characters tab, then on the
+// portraits and on the Skill Tree button of the fighter shown. The same test as the Upgrades list, but
+// the cheap parts come first: this runs on every page. One fighter at a time, each every two seconds.
+void SkillAlert(Instance& s,const game::Mem& m,game::U save,const int (&actors)[3],int chosen){
     using namespace progress;
     auto& al=s.alerts;const auto* h=m.h;
-    if(save!=al.save||actor!=al.actor){al.save=save;al.actor=actor;al.skills=0;al.age=100;}
-    if(s.purchase.feedback==149)al.age=1000;
+    if(save!=al.save){al.save=save;al.age=0;for(int i=0;i<3;++i)al.actor[i]=-1;}
+    for(int i=0;i<3;++i)if(actors[i]!=al.actor[i]){al.actor[i]=actors[i];al.skills[i]=0;al.due[i]=true;}
+    if(s.purchase.feedback==149)for(auto& d:al.due)d=true;      // the orbs are shared
     // A story break or a cutscene locks the tree. A number then promises something that cannot be done.
     const bool can=FieldReady(m,save);
-    if(can){if(al.closed>=45)al.age=1000;al.closed=0;}
+    if(can){if(al.closed>=45)for(auto& d:al.due)d=true;al.closed=0;}
     else if(I(h,"pc.top")<=0&&al.closed<45)++al.closed;
-    if(!HasTree(actor)||s.purchase.blocked)al.skills=0;
-    else if(++al.age>=120&&can){  // keeps the last count in menus and fights
-        al.age=0;al.skills=0;
-        U base=save+0x100+U(actor)*0x300;
-        const unsigned level=m.D(base+0x2c0);unsigned wallet[6]{};
-        if(level&&level<=999&&m.Read(OrbsAt(save,Purse(s.story.story)),wallet)){
-            auto open=Names(m,base+0xf0),owned=Names(m,base+0x100);
-            for(auto& n:nodes)if(n.actor==actor&&level>=unsigned(n.need)){
-                bool rich=true;
-                for(int j=0;j<6;++j)rich&=wallet[j]>=unsigned(n.cost[j]);
-                if(!rich||std::find(open.begin(),open.end(),n.id)==open.end()||std::find(owned.begin(),owned.end(),n.id)!=owned.end())continue;
-                TreePurchase::Quote q;
-                al.skills+=QuoteSkill(s,m,save,n,q);
+    if(++al.age>=120)al.age=0;
+    if(al.age%40==0)al.due[al.age/40]=true;
+    for(int i=0;i<3;++i)if(!HasTree(actors[i])||s.purchase.blocked)al.skills[i]=0;
+    if(can&&!s.purchase.blocked)for(int i=0;i<3;++i)if(al.due[i]){  // keeps the last count in menus and fights
+        al.due[i]=false;
+        const int actor=actors[i];int count=0;
+        if(HasTree(actor)&&(!i||actor!=actors[0])){
+            U base=save+0x100+U(actor)*0x300;
+            const unsigned level=m.D(base+0x2c0);unsigned wallet[6]{};
+            if(level&&level<=999&&m.Read(OrbsAt(save,Purse(s.story.story)),wallet)){
+                auto open=Names(m,base+0xf0),owned=Names(m,base+0x100);
+                for(auto& n:nodes)if(n.actor==actor&&level>=unsigned(n.need)){
+                    bool rich=true;
+                    for(int j=0;j<6;++j)rich&=wallet[j]>=unsigned(n.cost[j]);
+                    if(!rich||std::find(open.begin(),open.end(),n.id)==open.end()||std::find(owned.begin(),owned.end(),n.id)!=owned.end())continue;
+                    TreePurchase::Quote q;
+                    count+=QuoteSkill(s,m,save,n,q);
+                }
             }
         }
+        al.skills[i]=count;
+        break;                                                  // one in a tick
     }
-    const int show=al.closed<45?al.skills:0;
-    PubI(h,"kk.skills",show);
-    PubT(h,"kk.skillN",show?Text(50,48,show>9?24:28,'c',"FFFFFF","-",std::to_string(std::min(show,99))):"");
+    auto show=[&](const char* k,int n){
+        if(al.closed>=45)n=0;
+        PubI(h,k,n);
+        PubT(h,(std::string(k)+"N").c_str(),n?Text(50,48,n>9?24:28,'c',"FFFFFF","-",std::to_string(std::min(n,99))):"");
+    };
+    show("kk.skills",al.skills[0]+al.skills[1]+al.skills[2]);
+    show("kk.skillsP",al.skills[chosen>=0&&chosen<3?chosen:0]);
+    show("kk.skills0",al.skills[0]);show("kk.skills1",al.skills[1]);show("kk.skills2",al.skills[2]);
 }
 
 // The party screen keeps a map of fighter id to picture (Ev_Ghn14_00_00) for everyone
@@ -515,7 +533,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     bool hud=s.game.Alive(m,command) && m.P(command.ptr+0x7f0)==hero
         && m.P(command.ptr+0x10)==s.game.k_command;
     const double ki=F(h,"fight.ki"),hp=F(h,"fight.hp");
-    Recap(s,m,records,lead);
+    Recap(s,m,records,lead,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
     // The four attacks in play, A X Y B. In a fight the game's own list counts: ground battles and some
     // challenges swap it, and the save keeps the usual one. Its rows are X Y A B: flags, then the FName.
     game::U held[4]{};
@@ -569,7 +587,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     EquipTree(s,m,records,chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead,chosenFighter);
     touch::publish(s,m,records,treeActor,chosenFighter);
     LAP("L equip+touch");
-    SkillAlert(s,m,records,lead);
+    SkillAlert(s,m,records,{lead,actorSlot("fight.ally0"),actorSlot("fight.ally1")},chosenFighter);
     LAP("L alert");
     for(auto& kv:s.progressText)PubT(h,kv.first,kv.second);
     if(auto p=h->get_text?h->get_text(h->userdata,"__page"):nullptr;p&&!std::strcmp(p,"story")){
@@ -592,7 +610,6 @@ void Loadout(const game::Mem& m, Instance& s) {
             PubI(h,"kk.icon"+k,icon);
         }
         publish("mvS"+k,move,456,50,31);publish("mvL"+k,move,430,62,35);publish("mvW"+k,move,800,80,50);
-        publish("rw"+k,move,470,64,30);
         int form=read(lead,0x150+8*j,true);
         PubI(h,"kk.form"+k,form);
         auto pair=form>=2?m.P(records+0x100+lead*0x300+0x150+8*j):0;
@@ -614,7 +631,6 @@ void Loadout(const game::Mem& m, Instance& s) {
         }
         std::string id=form>=2&&form<int(std::size(transformations))+2?transformations[form-2]:"";
         const auto named=describe(lead,0x150+8*j,true);
-        PubT(h,"kk.rf"+k,draw(named,264,60,26,named.empty?"B08A72":"4A2A02","-"));
         if(!revert){
             if(id=="C001A_S_SKL005")blocked|=hp<=1;
             else if(id!="C011A_S_SKL005" && id!="C001A_S_SKL018")blocked|=!(ki>0);
@@ -650,23 +666,34 @@ void Loadout(const game::Mem& m, Instance& s) {
             int idx=read(ally,0xe0+8*j,false);
             PubI(h,"kk.skill"+key,idx);
             const auto move=describe(ally,0xe0+8*j,false);
-            publish("as"+key,move,318,46,27,'c');publish("rw"+key,move,560,64,31);
+            publish("as"+key,move,318,46,27,'c');
         }
     }
-    // The Super Attacks of the support whose page is open.
+    // The Attacks page: the same for the leader and the supports. Every fighter's record has four Super
+    // Attacks (+0), two Support Attacks (+0xe0) and four transformations (+0x150).
     {
-        const int other=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):-1;
-        const bool own=HasPalette(other);
-        PubI(h,"kk.own",own);
+        const int who=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead;
+        const bool own=HasPalette(who)||chosenFighter==0;
+        bool forms=s.learnedForm,assists=chosenFighter!=0||(who>=0&&who<5);
         for(int j=0;j<4;++j){
-            const std::string k(1,"AXYB"[j]);game::U pair=0;
-            if(own)m.Read(records+0x100+other*0x300+8*j,pair);
-            publish("rwM"+k,own?name(pair,false):Label{"","",true},470,64,30);
+            const std::string k(1,"AXYB"[j]);game::U pair=0,form=0;
+            if(own&&who>=0){m.Read(records+0x100+who*0x300+8*j,pair);m.Read(records+0x100+who*0x300+0x150+8*j,form);}
+            publish("rwM"+k,own?name(pair,false):Label{"","",true},288,46,28);
             uint8_t kind=0;float cost=0;
             if(const auto at=s.costs.find(pair);pair&&at!=s.costs.end()){m.Read(at->second+0x20,kind);m.Read(at->second+0x1c,cost);}
             PubI(h,"kk.iconM"+k,kind==1?0:kind>2&&kind<6?2:1);
-            PubT(h,"kk.n.kM"+k,cost>0&&cost<=100000?Text(110,60,31,'r',"A9EEFF","s1d0b04",std::to_string(int(std::ceil(cost)))):"");
+            PubT(h,"kk.n.kM"+k,cost>0&&cost<=100000?Text(200,36,25,'l',"A9EEFF","s1d0b04","Ki "+std::to_string(int(std::ceil(cost)))):"");
+            PubI(h,"kk.formM"+k,form!=0);forms|=form!=0;
+            const auto l=name(form,true);
+            PubT(h,"kk.rfM"+k,draw(l,264,60,26,l.empty?"B08A72":"4A2A02","-"));
         }
+        for(int j=0;j<2;++j){
+            game::U pair=0;if(who>=0)m.Read(records+0x100+who*0x300+0xe0+8*j,pair);
+            assists|=pair!=0;publish("rwS"+std::to_string(j),name(pair,false),288,60,28);
+        }
+        PubI(h,"kk.own",own);PubI(h,"kk.formsM",own&&forms);
+        // A story with a single fighter: nobody to support.
+        PubI(h,"kk.assists",assists);
     }
     // The game's own Z Combo prompt, "L + R", in the command palette (+0x6e8): visible (3) while it can be
     // used and at no other time. During the attack the whole palette goes away, not the prompt. Its label (+0x3e8) is in the game's language, and says so when a story
@@ -687,13 +714,13 @@ void Loadout(const game::Mem& m, Instance& s) {
             PubT(h,"kk.zcText",Text(272,72,54,'c',"FFFFFF","o7A1204",t));PubT(h,"kk.zcBig",Text(286,100,57,'c',"FFFFFF","o7A1204",t));
         }
     }
-    // The slot opened under Attacks: 1-4 attacks, 5-8 transformations (X Y A B), 9-12 assists, 13-20 the
-    // Super Attacks of the two supports.
+    // The slot opened under Attacks, of the fighter shown: 1-4 attacks and 5-8 transformations (X Y A B),
+    // 9-10 Support Attacks.
     const int open=int(I(h,"@flag:slotPick"));
-    if(open>=1&&open<=20){
+    if(open>=1&&open<=10){
         constexpr int order[]={1,2,0,3};
-        const int i=(open-1)%4;
-        const auto now=open<=8?describe(lead,(open>4?0x150:0)+8*order[i],open>4):open>12?describe(actorSlot(open<=16?"fight.ally0":"fight.ally1"),8*order[i],false):describe(actorSlot(i<2?"fight.ally0":"fight.ally1"),0xe0+8*(i%2),false);
+        const int i=(open-1)%4,who=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead;
+        const auto now=open>8?describe(who,0xe0+8*(open-9),false):describe(who,(open>4?0x150:0)+8*order[i],open>4);
         PubT(h,"kk.slotNow",draw(now,610,56,34,"FFF9ED","s190900"));
     }
     LAP("L allies");

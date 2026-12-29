@@ -3,12 +3,12 @@ const {M,snapshot,visible,press}=require('../build/engine.cjs');
 const data=require('../companion/skilltree.json');
 const pages=Object.fromEntries(M.pages.map(p=>[p.id,p.widgets]));
 const code=s=>Buffer.from(s).readUInt32LE();
-const solo={'kk.own':0,'kk.tPick':0,'kk.tFit':0,'kk.tRoster':0,'kk.eOpen':0,'kk.eShow':0,'kk.ePick':0,'kk.canLearn':0,'kk.review':0,'kk.learnError':0,'kk.quick':0,'kk.learnedForm':0,'kk.lead':7,'kk.ally0':0,'kk.ally1':3,'fight.faceCode':code('Pcl0'),'fight.ally0':0,'fight.ally1':0,
+const solo={'kk.own':1,'kk.formsM':0,'kk.assists':1,'kk.tPick':0,'kk.tFit':0,'kk.tRoster':0,'kk.eOpen':0,'kk.eShow':0,'kk.ePick':0,'kk.canLearn':0,'kk.review':0,'kk.learnError':0,'kk.quick':0,'kk.lead':7,'kk.ally0':0,'kk.ally1':3,'fight.faceCode':code('Pcl0'),'fight.ally0':0,'fight.ally1':0,
  'kk.lvLead':1,'kk.lvPick':1,'pc.field':1,'pc.top':0,
  'ue.world':1,'ue.pawn':2,'fight.hero':2,'fight.hp':5317,'fight.enemyVisibility':1,
  'fight.top':0,'fight.target':0,'fight.world':1,'fight.party':0,
  ...Object.fromEntries([0,1,2,3,4,5].map(i=>['menu.orb'+i,[33,100,6,2,0,0][i]]))};
-for(const key of 'XYAB')solo['kk.form'+key]=0;
+for(const key of 'XYAB')solo['kk.form'+key]=solo['kk.formM'+key]=0;
 const view=(inputs,flags={})=>snapshot({...M.flags,...flags},inputs);
 const active=(id,v)=>pages[id].filter(w=>visible(w,v));
 function buttons(id,v){
@@ -59,13 +59,13 @@ for(const [actor,[nodes]] of [...data.trees.entries(),...Object.entries(more).ma
  }
 }
 assert.equal(tested,generated.length);
-const full={...solo,'fight.ally0':22,'fight.ally0Type':1,'fight.ally1':3,'fight.ally1Type':21,'kk.formA':2};
+const full={...solo,'fight.ally0':22,'fight.ally0Type':1,'fight.ally1':3,'fight.ally1Type':21,'kk.formA':2,'kk.formsM':1,'kk.formMA':1};
 const slotTaps=(v)=>buttons('character',v).filter(a=>a.startsWith('pc.slotPick')).map(a=>M.actions[a].value).sort((a,b)=>a-b);
-// Attacks: the leader's four attacks and four forms, a support's two attacks. One fighter at a time.
+// Attacks: four attacks, four forms and two Support Attacks, whoever is shown.
 for(const inputs of [solo,full,{...full,'fight.ally0':0}])for(const fighter of [0,1,2]){
  const v=view(inputs,{fighter}),who=v['pc.choice'];
  for(const id of ['character','stats','know'])buttons(id,v);
- assert.deepEqual(slotTaps(v),who===1?[9,10]:who===2?[11,12]:inputs===solo?[1,2,3,4]:[1,2,3,4,5,6,7,8]);
+ assert.deepEqual(slotTaps(v),inputs===solo?[1,2,3,4,9,10]:[1,2,3,4,5,6,7,8,9,10]);
  // Portraits switch to every other fighter there is, on each page.
  const others=[0,1,2].filter(i=>i!==who&&(i===0||inputs['fight.ally'+(i-1)]>0));
  for(const id of ['character','stats','know'])
@@ -81,13 +81,14 @@ assert.equal(combat['pc.pad'],0);
 for(const id of ['character'])assert.ok(!buttons(id,combat).some(k=>k.startsWith('pc.input')));
 console.log('Verified '+tested+' tree nodes, labels, costs, loadouts, roster fallback and menu input gates.');
 
-const quick={...full,'kk.quick':1,'kk.quickMore':1,'kk.quickRemove':1,
+const quick={...full,'kk.quick':1,'kk.quickSel':1,'kk.quickMore':1,'kk.quickRemove':1,
  ...Object.fromEntries([0,1,2,3,4,5].map(i=>['kk.quickOn'+i,1]))};
-for(const [fighter,taps] of [[1,[9,10,13,14,15,16]],[2,[11,12,17,18,19,20]]])
- assert.deepEqual(slotTaps(view({...full,'kk.own':1},{fighter})),taps);
-for(let slotPick=1;slotPick<=20;slotPick++){
+// Fighters who can only support, and a story with a single fighter.
+for(const fighter of [1,2])assert.deepEqual(slotTaps(view({...full,'kk.own':0},{fighter})),[9,10]);
+assert.deepEqual(slotTaps(view({...full,'kk.assists':0})),[1,2,3,4,5,6,7,8]);
+for(let slotPick=1;slotPick<=10;slotPick++){
  for(const confirm of [0,1]){
-  const inputs={...quick,'kk.quickConfirm':confirm};
+  const inputs={...quick,'kk.quickConfirm':confirm,'kk.quickSel':slotPick%3};
   const all=buttons('character',view(inputs,{slotPick})),actions=all.filter(k=>k.startsWith('quick')).map(k=>Number(k.slice(5))).sort((a,b)=>a-b);
   // The list stays open while one is chosen; nothing underneath takes a tap.
   assert.deepEqual(actions,confirm?[1,2,3,4,5,6,8,9,10,11]:[1,2,3,4,5,6,7,10,11]);
@@ -97,7 +98,7 @@ for(let slotPick=1;slotPick<=20;slotPick++){
   }
  }
 }
-assert.equal(slotTaps(view({...solo,'kk.learnedForm':1})).length,8);
+assert.equal(slotTaps(view({...solo,'kk.formsM':1})).length,10);
 const skills=require('node:fs').readFileSync('native/kk/kk_skills.inc','utf8');
 assert.ok(skills.includes('MOVE("C001A_S_SKL006_P")') && skills.includes('FORM("C001A_S_SKL018")'));
 assert.ok(!skills.includes('FORM("C001A_S_SKL006_P")'));

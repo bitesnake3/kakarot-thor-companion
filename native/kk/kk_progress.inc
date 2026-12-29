@@ -361,7 +361,6 @@ void Costs(Instance& s,const Mem& m,const U* held){  // the four attacks in play
         if(!std::isfinite(cost)||cost<0 || cost>100000)cost=0;
         PubI(m.h,"kk.cost"+k,int(std::ceil(cost)));
         PubT(m.h,"kk.n.c"+k,Text(150,40,25,'l',combat&&cost>0&&ki<cost?"FF9A7E":"8FE9FF","o1d0b04",cost>0?"Ki "+to_string(int(std::ceil(cost))):""));
-        PubT(m.h,"kk.n.k"+k,Text(110,60,31,'r',"A9EEFF","s1d0b04",cost>0?to_string(int(std::ceil(cost))):""));
         bool low=cost>0 && ki<cost;
         if(!combat||low)s.readyTicks[i]=0;
         else if(s.kiLow[i])s.readyTicks[i]=26;

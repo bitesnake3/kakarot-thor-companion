@@ -3,7 +3,7 @@
 struct Alerts {
     using U=game::U;
     int closed=0;                      // ticks since skills could last be learned, outside the game's menu
-    int skills=0,actor=-1,age=0;       // leader's skills that can be bought right now
+    int skills[3]{},actor[3]{-1,-1,-1},age=0;bool due[3]{};   // what the leader and the supports can learn right now
     U save=0;
     int quests=0,questHold=0;          // substories in progress, blue marker seen lately
     std::array<int,20> subs{};         // and how many

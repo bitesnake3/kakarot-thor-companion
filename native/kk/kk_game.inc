@@ -41,7 +41,7 @@ struct Mem {
 
 struct Ref { int32_t index; U ptr; };
 
-struct Search { double x,y,radius;bool side=false; };   // side: of a substory (EMapIcon SUBQUEST_*)
+struct Search { double x,y,radius;bool side=false;std::string owner;U actor=0; };   // side: of a substory (EMapIcon SUBQUEST_*), owner: name of the marker
 struct Icon { double x, y; int type; };
 struct Quest { double x, y; bool main; };
 struct Mark { double x, y; std::string tex; float w, h; };  // a landmark picture, size in map pixels
@@ -67,13 +67,14 @@ struct State {
     U k_community=0;Ref community{-1,0};
     U k_command=0; Ref command{-1,0};
     Ref treeTable{-1,0};
+    std::map<std::string,Ref> expTables;std::set<U> tables;   // EXP each level needs, one list per group of fighters
     U k_table=0;
     Ref passive{-1,0};
     U k_skill=0; Ref skill{-1,0};
-    U k_point = 0, k_icon = 0, k_navi = 0, k_map = 0;
+    U k_point = 0, k_icon = 0, k_navi = 0, k_map = 0, k_chest = 0;
     // Scan in progress and its finished results.
     int32_t cursor = 0;
-    std::vector<Ref> icons_scan, navi_scan, icons, navi, points_scan, points;
+    std::vector<Ref> icons_scan, navi_scan, icons, navi, points_scan, points, chests_scan, chests;
     Ref map_scan{-1, 0}, map{-1, 0};
     std::vector<uint8_t> chunk;
     // Objects of no interest, by slot: nothing is read of them again while the slot holds the same one,
@@ -82,7 +83,7 @@ struct State {
     std::vector<uint32_t> dull;U kinds=0;unsigned pass=0;bool fought=false,menu=false;
     static uint32_t Tag(U o){return uint32_t(o>>3)|1u;}
     U Kinds()const{
-        U x=0;for(U k:{class_class,bpgc,wbpgc,k_party,k_party01,k_loading,k_demo,k_manager,k_community,k_command,k_table,k_skill,k_point,k_icon,k_navi,k_map})x=x*1099511628211ull+k;
+        U x=0;for(U k:{class_class,bpgc,wbpgc,k_party,k_party01,k_loading,k_demo,k_manager,k_community,k_command,k_table,k_skill,k_point,k_icon,k_navi,k_map,k_chest})x=x*1099511628211ull+k;
         return x;
     }
 
@@ -144,12 +145,13 @@ struct State {
                 const U k = m.P(o + 0x10);
                 if (!k) continue;
                 if (k == class_class || (bpgc && k == bpgc) || (wbpgc && k == wbpgc)) {
-                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) { known=Tag(o); continue; }
+                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_chest && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) { known=Tag(o); continue; }
                     const std::string n = m.ObjName(o);
                     if (n == "BlueprintGeneratedClass") bpgc = o;
                     else if (n == "WidgetBlueprintGeneratedClass") wbpgc = o;
                     else if (n == "AT_UIMiniMapIcon") k_point = o;
                     else if (n == "ATMapIconComponent") k_icon = o;
+                    else if (n == "TreasureAccessPoint") k_chest = o;
                     else if (n == "AT_UIMiniMapNaviIcon") k_navi = o;
                     else if (n == "ATDemoManageComponent") k_demo=o;
                     else if (n == "ATCommunityManager") k_manager=o;
@@ -172,6 +174,10 @@ struct State {
                 if(k_command && k==k_command && !(m.D(o+8)&0x30) && m.ObjName(o)=="Battle_Command_C"
                     && Mem::Heap(m.P(o+0x7f0)))command={i,o};
                 if(k_table && k==k_table && !passive.ptr && m.ObjName(o)=="PassiveSkillTable")passive={i,o};
+                if(k_table && k==k_table && tables.insert(o).second){
+                    const auto name=m.ObjName(o);
+                    if(name.rfind("ExpTable_Cpl",0)==0)expTables[name]={i,o};
+                }
                 if(k_skill && k==k_skill){
                     auto name=m.ObjName(o);
                     if(name=="DT_Skill")skill={i,o};
@@ -186,13 +192,14 @@ struct State {
                         if (PartyName(m.ObjName(o)) && (OnScreen(m,o) || !Alive(m,party) || !OnScreen(m,party.ptr))) party={i,o};
                     }
                 }
-                if (k != k_icon && k != k_point && k != k_navi && k != k_map) {
+                if (k != k_icon && k != k_point && k != k_navi && k != k_map && k != k_chest) {
                     if(k!=k_demo&&k!=k_manager&&k!=k_community&&k!=k_loading&&k!=k_command&&k!=k_table&&k!=k_skill&&k!=k_party&&k!=k_party01)known=Tag(o);
                     continue;
                 }
                 if (m.D(o + 8) & 0x30) continue;  // class default object / archetype
                 if (k == k_icon) icons_scan.push_back({i, o});
                 else if (k == k_point) points_scan.push_back({i,o});
+                else if (k == k_chest) chests_scan.push_back({i,o});
                 else if (k == k_navi) navi_scan.push_back({i, o});
                 else map_scan = {i, o};
             }
@@ -200,6 +207,7 @@ struct State {
         cursor = end;
         if (cursor >= num) {  // one full pass: publish its results, start the next
             points.swap(points_scan); points_scan.clear();
+            chests.swap(chests_scan); chests_scan.clear();
             icons.swap(icons_scan); navi.swap(navi_scan); map = map_scan;
             icons_scan.clear(); navi_scan.clear(); map_scan = {-1, 0};
             cursor = 0;++pass;
@@ -215,6 +223,37 @@ struct State {
         if (std::fabs(v[0]) > 2e6f || std::fabs(v[1]) > 2e6f || (v[0] == 0 && v[1] == 0)) return false;
         x = v[0]; y = v[1];
         return true;
+    }
+
+    // The game takes its quest marker (AT_UIMiniMapNaviIcon) off an area when that one is done and keeps those of
+    // the others: Sub_Cpl064_01_MapIcon_01.._03.
+    bool Marked(const Mem& m, U actor) const {
+        return std::any_of(navi.begin(),navi.end(),[&](const Ref& r){
+            return Alive(m,r)&&m.P(r.ptr+0x20)==map.ptr&&m.P(r.ptr+0x28)==actor;});
+    }
+
+    // A search area is over when what lies in it has been picked up. The game keeps the marker on until the whole
+    // step is done. <quest>_MapIcon_NN goes with <quest>_TreasureAccessPoint_NN or <quest>_ItemSpawnPoint_NN, other
+    // areas with the finds of that quest inside them. ATreasureAccessPoint +0x3BA TreasureState: 0 closed, 11 picked up.
+    bool Found(const Mem& m, const Search& a) const {
+        static const std::string icon="_MapIcon";
+        const auto at=a.owner.find(icon);
+        const auto number=at==std::string::npos?std::string():a.owner.substr(at+icon.size());
+        bool any=false,left=false;
+        for(const Ref& r:chests){
+            uint8_t state=0;double x,y;
+            if(!Alive(m,r)||!m.Read(r.ptr+0x3ba,state))continue;
+            const auto name=m.ObjName(r.ptr);
+            // Up to the word: "Sub_Cpl064_01" of Sub_Cpl064_01_ItemSpawnPoint_03.
+            auto p=name.rfind("Point");
+            if(p==std::string::npos)p=name.size();
+            p=name.rfind('_',p);
+            if(p==std::string::npos||a.owner.size()<=p||a.owner[p]!='_'||a.owner.compare(0,p,name,0,p))continue;
+            const auto tail=name.find('_',p+1);
+            if(!number.empty()&&tail!=std::string::npos&&!name.compare(tail,std::string::npos,number))return state!=0;
+            if(ActorPos(m,r.ptr,x,y)&&std::hypot(x-a.x,y-a.y)<=a.radius){any=true;left|=state==0;}
+        }
+        return any&&!left;
     }
 
     // The MapParam row the game's minimap shows ("Area03_P", "area0201", ...); empty if unknown.
@@ -251,7 +290,7 @@ struct State {
                     ActorPos(m,m.P(r.ptr+0x20),cx,cy) &&
                     std::none_of(ranges.begin(),ranges.end(),[&](const Search& s){
                         return s.x==cx && s.y==cy && s.radius==radius;
-                    })) ranges.push_back({cx,cy,radius,b[0]==72||b[0]==26||b[0]==40||b[0]==47||b[0]==53||b[0]==59});
+                    })) ranges.push_back({cx,cy,radius,b[0]==72||b[0]==26||b[0]==40||b[0]==47||b[0]==53||b[0]==59,m.ObjName(m.P(r.ptr+0x20)),m.P(r.ptr+0x20)});
             }
             if (!b[8] || b[0] == 0 || b[0] >= 70 || b[0] == 20 || b[0] == 21 || b[0] == 29) continue;  // not shown / player / markers
             double x, y;
@@ -270,6 +309,7 @@ struct State {
             if(cls=="FishingArea_BP_C") type=5;
             else if(cls=="A001_BP_C") type=7;
             else if(cls=="Racegame_Receptionist01_BP_C") type=13;
+            else if(cls=="DragonBallStaticActor_C") type=28;
             else if(cls=="BP_EnemiesBaseFreezer_C") type=36;
             else if(cls=="BP_EnemiesBaseRR_C") type=32;
             else if(cls=="QuestCharacterBase_C" && m.ObjName(actor)=="QuestRetryNpc") type=19;

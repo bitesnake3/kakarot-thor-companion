@@ -58,7 +58,7 @@ def install(pages, asset, calc):
     # In the opening cinematic the HUD already holds a level-one Goku in
     # Area28. The tutorial fight can start directly from this state. He gains levels when it ends.
     calc('game.intro', 'ue.tens == 50 && ue.ones == 56 && pc.s0.level >= 1 && pc.s0.level <= 5 && kk.board < 0')
-    calc('game.loaded', 'kk.scene != 1 && ((kk.returning && ue.world > 0 && pc.top > 0) || ue.world > 0 && ue.pawn > 0 && (fight.active || '
+    calc('game.loaded', 'kk.vHold == 1 || kk.scene != 1 && ((kk.returning && ue.world > 0 && pc.top > 0) || ue.world > 0 && ue.pawn > 0 && (fight.active || '
          '(kk.loading != 1 && pc.field > 0 && (kk.ready || (game.intro == 0 && fight.world == ue.world && fight.hp > 0 && fight.hero == ue.pawn)))))')
     # After a scene the page the player had open comes back. A loss of the player goes to the Map.
     calc('game.stay', 'game.loaded || kk.talking == 1')

@@ -72,7 +72,6 @@ def common(calc):
     calc('pc.valid','pc.slot >= 0 && pc.level > 0 && pc.level <= 999')
     calc('pc.pad','fight.active == 0 && ue.world > 0 && ue.pawn > 0 && pc.field > 0')
     calc('pc.edit','@flag:slotPick > 0')
-    calc('pc.forms','fight.hasForms || kk.learnedForm')
 
 class Screen:
     def __init__(self,id,ws,asset,hit,go,action,calc):
@@ -121,7 +120,7 @@ class Screen:
             self.own(x,14,chrome.subtab(190,62,on))
             self.txt(x,14,190,62,n,28,'5A3A02' if on else 'FFF3D0','c')
             self.hit([x,4,190,78],self.go(p),n)
-        skill_badge(self.ws,self.asset,1186,0,self.cond('kk.skills && pc.choice == 0'))
+        skill_badge(self.ws,self.asset,1186,0,'kk.skillsP')
     def lettering(self,key,g=None,**kw):
         """The fighter's name like a title of the game's menu."""
         self.img([54,8,390,128],'',g,src_bind=battle.nick(key,390,128,84,'FFFFFF','l','G120803'),rotate=-6,**kw)
@@ -133,7 +132,8 @@ class Screen:
         """What the pages Attacks, Stats and Know-How share."""
         self.img([-72,102,620,620],'',src_bind='kk.hero')
         # The arc is in front of the shoulders only: the hair stands out over it.
-        self.own(380,596,chrome.ui('charfront').crop((0,596,860,722)))
+        # 584: Piccolo's cape reaches the panel at 587, nobody else's picture does between there and 596 (build/backup1453/cut.py).
+        self.own(380,584,chrome.ui('charfront').crop((0,584,860,722)))
         self.lettering('pc.who')
         self.subtabs()
         x,y,g=446,90,'pc.valid'
@@ -157,6 +157,7 @@ class Screen:
             self.own(x-2,y+104,chrome.tag(122,32,'#E4222B' if not i else '#1E9BD8'),here)
             self.txt(x-2,y+104,122,31,'Support' if i else 'Leader',21,'FFFFFF','c',here)
             self.hit([x-10,y-8,138,146],self.pick('fighter',i),'Show this fighter',self.cond(f'{key} > 0 && pc.choice != {i}'))
+            skill_badge(self.ws,self.asset,x+82,y-6,f'kk.skills{i}',self.cond(f'{key} > 0 && kk.skills{i}'))
     def head(self,y,s,right=None,g=None):
         self.own(446,y,chrome.head(776,46),g)
         self.txt(466,y,500,44,s,29,'FFF3B8','l',g)
@@ -170,58 +171,37 @@ class Screen:
         label.update(draggable=True,payload=slot,drag_scale=1.06)
         self.ws.append(label)
     def attacks(self):
-        def coin(x,y,side,k,g):
-            srcs=[f'module:kk:cn:{side}:2:{i}' for i in (0,1,5)]
-            self.choices([x,y,side,side],'fight.'+k+'Icon',srcs,g)
-        lead='pc.choice == 0'
-        g=self.calc('pc.lead',lead)
-        self.head(216,'Super Attacks','Ki',g)
+        """The same three sections, in the same places, for the leader and the supports."""
+        own=self.calc('pc.own','kk.own')
+        self.head(212,'Super Attacks',None,own)
         for j,k in enumerate('XYAB'):
-            y=266+92*j
-            self.own(446,y,chrome.row(776,88),g)
-            coin(458,y+3,80,k,g)
-            self.img([1088,y+13,110,60],'',self.cond(f'{lead} && fight.{k}Set'),src_bind='kk.n.k'+k)
-            self.img([556,y+11,470,64],'',g,src_bind='kk.rw'+k)
-            label=self.ws.pop();self.slot([446,y,776,88],j+1,g,label)
-        self.head(642,'Transformations',None,g)
-        have=self.cond(lead+' && pc.forms')
+            x,y=446+j%2*392,264+j//2*98
+            self.own(x,y,chrome.row(384,92),own)
+            self.choices([x+8,y+9,74,74],'kk.iconM'+k,[f'module:kk:cn:74:2:{n}' for n in (0,1,5)],own)
+            self.img([x+90,y+50,200,36],'',own,src_bind='kk.n.kM'+k)
+            self.img([x+90,y+7,288,46],'',own,src_bind='kk.rwM'+k)
+            label=self.ws.pop();self.slot([x,y,384,92],j+1,own,label)
+        self.head(466,'Transformations',None,own)
+        have=self.cond('kk.own && kk.formsM')
         for j,k in enumerate('XYAB'):
-            x,y=446+j%2*391,692+j//2*88
-            on=self.cond(f'{lead} && pc.forms && fight.form{k}');off=self.cond(f'{lead} && pc.forms && fight.form{k} == 0')
-            self.own(x,y,chrome.form(385,84),on);self.own(x,y,chrome.form(385,84,'empty'),off)
-            self.img([x+31,y+18,48,48],tex('Icon_Skill00:@200,0,100,100',48,48),on)
-            self.img([x+98,y+12,264,60],'',have,src_bind='kk.rf'+k)
+            x,y=446+j%2*391,516+j//2*88
+            self.own(x,y,chrome.form(385,84),self.cond(f'kk.own && kk.formsM && kk.formM{k}'))
+            self.own(x,y,chrome.form(385,84,'empty'),self.cond(f'kk.own && kk.formsM && kk.formM{k} == 0'))
+            self.img([x+31,y+18,48,48],tex('Icon_Skill00:@200,0,100,100',48,48),self.cond(f'kk.own && kk.formsM && kk.formM{k}'))
+            self.img([x+98,y+12,264,60],'',have,src_bind='kk.rfM'+k)
             label=self.ws.pop();self.slot([x,y,385,84],j+5,have,label)
-        self.txt(456,700,756,70,'New ones come with the story and the Skill Tree.',28,'FFE9C0','c',self.cond(lead+' && pc.forms == 0'))
-        for i in range(2):
-            # A playable fighter has the same four Super Attacks here as when leading, then the two assists.
-            four=self.calc('pc.four'+str(i),f'pc.choice == {i+1} && kk.own')
-            self.head(216,'Super Attacks','Ki',four)
-            for j,k in enumerate('XYAB'):
-                y=266+92*j
-                self.own(446,y,chrome.row(776,88),four)
-                self.choices([458,y+3,80,80],'kk.iconM'+k,[f'module:kk:cn:80:2:{n}' for n in (0,1,5)],four)
-                self.img([1088,y+13,110,60],'',four,src_bind='kk.n.kM'+k)
-                self.img([556,y+11,470,64],'',four,src_bind='kk.rwM'+k)
-                label=self.ws.pop();self.slot([446,y,776,88],13+4*i+j,four,label)
-            self.head(642,'Support Attacks',None,four)
-            for j,k in enumerate(('XY','AB')[i]):
-                y=690+j*96
-                self.own(446,y,chrome.row(776,92),four)
-                self.own(460,y+17,chrome.assist(76,58),four)
-                self.txt(460,y+17,76,58,str(j+1),30,'FFFFFF','c',four)
-                self.img([566,y+14,560,64],'',four,src_bind='kk.rwR'+k)
-                label=self.ws.pop();self.slot([446,y,776,92],9+2*i+j,four,label)
-            g=self.calc('pc.help'+str(i),f'pc.choice == {i+1} && kk.own == 0')
-            self.head(216,'Support Attacks',None,g)
-            for j,k in enumerate(('XY','AB')[i]):
-                y=270+j*108
-                self.own(446,y,chrome.row(776,100),g)
-                self.own(460,y+20,chrome.assist(76,58),g)
-                self.txt(460,y+20,76,58,str(j+1),30,'FFFFFF','c',g)
-                self.img([566,y+17,560,64],'',g,src_bind='kk.rwR'+k)
-                label=self.ws.pop();self.slot([446,y,776,100],9+2*i+j,g,label)
-            self.txt(456,506,756,60,'A support brings two attacks to a battle.',28,'FFE9C0','c',g)
+        self.txt(456,564,756,70,'New ones come with the story and the Skill Tree.',28,'FFE9C0','c',self.cond('kk.own && kk.formsM == 0'))
+        # Fighters who can only support have nothing else to choose: theirs is at the top.
+        for top,g in ((698,self.cond('kk.own && kk.assists')),(212,self.cond('kk.own == 0'))):
+            self.head(top,'Support Attacks',None,g)
+            for j in range(2):
+                x,y=446+j*392,top+52
+                self.own(x,y,chrome.row(384,92),g)
+                self.own(x+8,y+18,chrome.assist(74,56),g)
+                self.txt(x+8,y+18,74,56,str(j+1),29,'FFFFFF','c',g)
+                self.img([x+90,y+15,288,60],'',g,src_bind='kk.rwS'+str(j))
+                label=self.ws.pop();self.slot([x,y,384,92],9+j,g,label)
+        self.txt(456,400,756,60,'A support brings two attacks to a battle.',28,'FFE9C0','c',self.cond('kk.own == 0'))
         self.tip('Tap an attack to change it, or drag it onto another slot.')
     def picker(self,know):
         """Choose what goes into a slot: list on the left, details on the right."""
@@ -230,16 +210,16 @@ class Screen:
         who='pc.who' if know else 'pc.owner'
         if not know:
             pick='@flag:slotPick'
-            self.calc('pc.owner',pick+' <= 8 ? fight.who : '+pick+' <= 10 || ('+pick+' >= 13 && '+pick+' <= 16) ? fight.ally0Who : fight.ally1Who')
+            self.calc('pc.owner','pc.who')
         self.own(0,0,chrome.ui('pick'),g)
         self.lettering(who,g)
         self.own(552,20,chrome.plate(662,104),g)
-        names=[f'Know-How {i}' for i in range(9)] if know else ['']+[f'Super Attack {i+1}' for i in range(4)]+[f'Transformation {i+1}' for i in range(4)]+[f'Support Attack {i%2+1}' for i in range(4)]+[f'Super Attack {i%4+1}' for i in range(8)]
+        names=[f'Know-How {i}' for i in range(9)] if know else ['']+[f'Super Attack {i+1}' for i in range(4)]+[f'Transformation {i+1}' for i in range(4)]+[f'Support Attack {i+1}' for i in range(2)]
         self.choices([586,26,590,40],self.calc('pc.'+flag,'@flag:'+flag),[text(590,40,26,n,'FFE98A','l','s190900') for n in names],g)
         self.img([586,62,610,56],'',g,src_bind='kk.passCurrent' if know else 'kk.slotNow')
         done=self.pick(flag,0)
         self.btn(690,780,520,84,'Done',done,False,g)
-        self.tip('Choose one on the left, then tap Equip.',g)
+        self.tip('Choose one on the left, then confirm on the right.',g)
         active=g if know else self.cond('pc.edit && pc.pad && pc.top == 0 && kk.quick')
         if not know:self.txt(30,420,620,92,'This cannot be changed right now.',31,GOLD,'c',self.cond('pc.edit && ('+active+') == 0'))
         chosen=self.cond(active+' && kk.quickConfirm')
@@ -267,7 +247,8 @@ class Screen:
         self.img([712,296,480,139],'',chosen,src_bind='kk.quickDesc')
         self.own(714,470,Image.new('RGBA',(472,2),'#FFFFFF66'),chosen)
         self.img([714,492,480,50],'',chosen,src_bind='kk.quickPrompt')
-        self.btn(690,602,520,84,'Equip',quick(9),True,chosen)
+        self.btn(690,602,520,84,'Equip',quick(9),True,self.cond(active+' && kk.quickConfirm && kk.quickSel > 0'))
+        self.btn(690,602,520,84,'Unequip',quick(9),True,self.cond(active+' && kk.quickConfirm && kk.quickSel == 0'))
         self.btn(690,690,520,84,'Cancel',quick(8),False,chosen)
         self.btn(690,602,520,84,'Unequip',quick(7),False,self.cond(none+' && kk.quickRemove'))
     def behind(self,start,view):

@@ -39,9 +39,9 @@ def dot(size,fill,edge='#FFF4D6'):
     im=Image.new('RGBA',(size*4,size*4));pen=ImageDraw.Draw(im)
     pen.ellipse((0,0,size*4-1,size*4-1),edge);pen.ellipse((12,12,size*4-13,size*4-13),fill)
     return im.resize((size,size),Image.LANCZOS)
-def skill_badge(ws,asset,x,y,show='kk.skills'):
-    image(ws,[x,y,48,48],asset(dot(48,'#D92B1C')),need_bind=show,y_bind='ms')
-    image(ws,[x-1,y,50,48],'',src_bind='kk.skillN',need_bind=show,y_bind='ms')
+def skill_badge(ws,asset,x,y,key='kk.skills',show=None):
+    image(ws,[x,y,48,48],asset(dot(48,'#D92B1C')),need_bind=show or key,y_bind='ms')
+    image(ws,[x-1,y,50,48],'',src_bind=key+'N',need_bind=show or key,y_bind='ms')
 def quest_dot(ws,asset,x,y,**gate):
     image(ws,[x,y,30,30],asset(dot(30,'#2EA8FF')),need_bind='kk.subDot',y_bind='mq',**gate)
 EDGES=[0,186,398,690,908,1240]

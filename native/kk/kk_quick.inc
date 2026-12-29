@@ -13,24 +13,23 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     int src=std::exchange(s.swapFrom,0),dst=std::exchange(s.swapTo,0);
     if(src&&team&&pick==0)pick=src;
     else dst=0;
-    U leadBase=team&&lead>=0&&Mem::Heap(save)?save+0x100+lead*0x300:0;
+    int which=Chosen(h);
+    int who=(which==1&&ally0>=0)?1:(which==2&&ally1>=0)?2:0;
+    const int actor=who==1?ally0:who==2?ally1:lead;
+    U leadBase=team&&actor>=0&&Mem::Heap(save)?save+0x100+actor*0x300:0;   // the fighter shown
     if(s.formsBase!=leadBase||(leadBase&&s.ticks%90==0)){
         s.formsBase=leadBase;
         s.learnedForm=false;
         if(leadBase){
             auto known=Names(m,leadBase+0x100);
-            for(const auto& n:nodes)if(n.actor==lead&&FormNode(n)&&
+            for(const auto& n:nodes)if(n.actor==actor&&FormNode(n)&&
                 std::find(known.begin(),known.end(),n.id)!=known.end()){s.learnedForm=true;break;}
         }
     }
-    PubI(h,"kk.learnedForm",s.learnedForm);
     bool know=page&&!std::strcmp(page,"know");
-    int which=Chosen(h);
-    int who=(which==1&&ally0>=0)?1:(which==2&&ally1>=0)?2:0;
-    int actor=know?(who==1?ally0:who==2?ally1:lead):SlotOwner(pick)==0?lead:SlotOwner(pick)==1?ally0:ally1;
     if(know)pick=int(I(h,"@flag:knowPick"));
-    const bool support=!know&&pick>8&&pick<=12,form=!know&&pick>4&&pick<=8;
-    int member=know?who:SlotOwner(pick);
+    const bool support=!know&&pick>8,form=!know&&pick>4&&pick<=8;
+    const int member=who;
     auto owner=U(I(h,!member?"fight.hero":member==1?"fight.ally0":"fight.ally1"));
     auto disable=[&](){q={};PubI(h,"kk.quick",0);};
     PubI(h,"kk.passEdit",0);
@@ -83,10 +82,10 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     if(!FieldReady(m,save)||m.ObjName(m.P(save+16))!="ATSaveGame"||!level||level>999||
         (know&&s.passives.empty())){disable();return;}
     PubI(h,"kk.passEdit",know);
-    if(pick<1||pick>(know?count:20)||(!know&&pick>12&&!HasPalette(actor))){disable();return;}
+    if(pick<1||pick>(know?count:10)||(!know&&!support&&who&&!HasPalette(actor))){disable();return;}
     auto table=know?s.passiveRows:s.skillRows;
     constexpr int displayToSave[4]={1,2,0,3};
-    int pos=know?pick-1:support?(pick-1)%2:displayToSave[(pick-1)%4];
+    int pos=know?pick-1:support?pick-9:displayToSave[(pick-1)%4];
     std::array<U,8> current{};
     const size_t bytes=count*sizeof(U);
     auto read=[&](auto& a){return h->read_memory(h->userdata,addr,a.data(),bytes);};
@@ -182,7 +181,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
         return list;
     };
     if(dst){
-        int other=support?(dst-1)%2:displayToSave[(dst-1)%4];
+        int other=support?dst-9:displayToSave[(dst-1)%4];
         auto after=current,check=current;
         std::swap(after[pos],after[other]);
         if(current[pos]&&allowed(Name(m,current[pos]))&&(!current[other]||allowed(Name(m,current[other])))&&
@@ -266,7 +265,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     if(q.selected!=-1){
         bool remove=q.selected==-2;
         bool swap=!remove&&q.choices[q.selected].source>=0;
-        label("Prompt",remove?"This slot will be empty.":swap?"The two slots trade places.":"Goes into slot "+to_string((pick-1)%(know?8:support?2:4)+1)+".",480,50,27);
+        label("Prompt",remove?"This slot will be empty.":swap?"The two slots trade places.":"Goes into slot "+to_string(know?pick:support?pick-8:(pick-1)%4+1)+".",480,50,27);
         U key=remove?current[pos]:q.choices[q.selected].id;
         string id=Name(m,key),title=know?passiveTitle(id):SkillRow(id);
         for(auto& n:nodes)if(n.actor==actor&&id==n.skill&&*n.title){title=n.title;break;}

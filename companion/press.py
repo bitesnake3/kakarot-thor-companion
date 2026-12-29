@@ -70,7 +70,7 @@ def install(pages,asset,text):
         based=set()
         for w in art:
             x,y,a,b=w['rect']
-            around=[h for h in hits if inside(w['rect'],h['rect']) and (h['rect'][2]*h['rect'][3]<420000 or page['id']=='victory' and y>800 and b in (102,108))]
+            around=[h for h in hits if inside(w['rect'],h['rect']) and (h['rect'][2]*h['rect'][3]<420000 or page['id']=='victory' and y>800 and b in (60,78,102,108))]
             if not around:continue
             h=min(around,key=lambda h:h['rect'][2]*h['rect'][3]);r=h['rect']
             # A hold fills up instead; the same spot may carry a tap button under another gate.
@@ -78,7 +78,7 @@ def install(pages,asset,text):
             if not same or page['id']=='fight':continue
             n=number(same[0]);w['scale_bind']=f'qs{n}'
             cx,cy=r[0]+r[2]/2,r[1]+r[3]/2
-            if page['id']=='victory':cx,cy=304,890
+            if page['id']=='victory':cx,cy=620,990
             px,py=round(cx-x),round(cy-y)
             if abs(px-a/2)>1 or abs(py-b/2)>1:w['pivot']=[px,py]
             if a*b>=.8*r[2]*r[3] or page['id']=='victory':based.add(n)

@@ -104,12 +104,13 @@ for key,area in m['map']['areas'].items():
                for i,l in enumerate(layers))
 # Native labels use specific layout dimensions, so a new layout needs a matching source.
 # (kk_palette.inc). A different size here would stretch the letters.
-sizes={'kk.mvS':(456,50),'kk.mvL':(430,62),'kk.mvW':(800,80),'kk.fmS':(440,60),'kk.fmL':(400,80),'kk.asR':(318,46),'kk.rwR':(560,64),
-       'kk.rw':(470,64),'kk.rf':(264,60),'kk.n.k':(110,60),'kk.n.c':(150,40),'kk.n.al':(250,40),'kk.n.phLine':(420,34),'kk.n.pkLine':(420,34),
+sizes={'kk.mvS':(456,50),'kk.mvL':(430,62),'kk.mvW':(800,80),'kk.fmS':(440,60),'kk.fmL':(400,80),'kk.asR':(318,46),'kk.rwS':(288,60),
+       'kk.rwM':(288,46),'kk.rfM':(264,60),'kk.n.kM':(200,36),'kk.n.c':(150,40),'kk.n.al':(250,40),'kk.n.phLine':(420,34),'kk.n.pkLine':(420,34),
        'kk.n.lv':(230,46),'kk.foeName':(900,70),'kk.countdown':(320,34),'kk.quickName':(470,60),'kk.quickTarget':(470,60),'kk.slotNow':(610,56),
+       'kk.ve0':(380,60),'kk.vNext':(400,44),'kk.vWas':(230,50),'kk.wn':(206,44),'kk.wq':(116,46),'kk.wt':(156,34),'kk.wp':(160,46),
        'kk.passCurrent':(610,56),'kk.pass':(300,100),'kk.quickPage':(560,46),'kk.in':(166,52),'kk.n.b':(150,46),'kk.eh':(34,54)}
 seen=set()
-for page in ['fight','character','stats','know']:
+for page in ['fight','character','stats','know','victory']:
     for w in pages[page]:
         key=w.get('src_bind','')
         name=max((k for k in sizes if re.fullmatch(re.escape(k)+r'(R?[AXYB]|[0-9]+)?',key)),key=len,default=None)

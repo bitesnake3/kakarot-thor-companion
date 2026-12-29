@@ -9,6 +9,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kk_assets.h"
 
+#include <set>
 #include <memory>
 #include <algorithm>
 #include <chrono>
@@ -69,6 +70,7 @@ void Log(const EdenDsmodHostApi* host, uint32_t level, const std::string& msg) {
 #include "kk_pages.inc"
 #include "kk_points.inc"
 #include "kk_game.inc"
+#include "kk_areas.inc"
 
 // MapParam rows with a map picture (companion/field.py from MapParam numbers): row name, map key
 // (the manifest's map area), field area number, name message row.
@@ -530,8 +532,14 @@ struct Instance {
         int actor=-1,tab=1;
         bool valid=false,active=false,engaged=false,fused=false,show=false,opened=false,dismiss=false,pending=false;int kind=0;
         std::chrono::steady_clock::time_point since{};
-        std::vector<std::pair<std::string,std::string>> rows;   // what a win brought: label, amount
+        // What a win brought: a name (a text row of the game when row is set), an icon and the amount.
+        struct Row { std::string word,row;int icon;game::U amount;std::chrono::steady_clock::time_point at; };
+        std::vector<Row> rows;
         std::vector<unsigned> bag;
+        unsigned orbs[6]{};int more=0,read=0;
+        game::U hero=0;bool held=false;std::string face[3],nick[3];   // the picture is taken once: the story can change leaders
+        // The leader and the supports, as they were when the fight began.
+        struct Fighter { int slot=-1;game::U exp=0,now=0,from=0,to=0;unsigned level=0,after=0;std::string code;int old=0,full=0;bool bar=false; } team[3];
     } recap;
     double cooldown[2]{};
     int formGlow[4]{};
@@ -633,9 +641,9 @@ struct Instance {
     unsigned ticks = 0, menuSearch = 0, mapSearch = 0;
     game::U currentWorld = 0;
     std::vector<game::Search> ranges,retired;
-    std::map<game::U,int> sideSteps;                // substory -> step, when its areas were last looked at
-    game::U phaseKey=0;
-    unsigned phaseStep=0;
+    std::vector<AreaQuest> areaQuests;              // the running quests when the search areas were last looked at
+    std::map<game::U,std::string> questNames;
+    std::map<std::string,AreaSet> areaSets;
     int lastHeading=-1;
     // The player arrow is one picture per 5 degrees. The host draws nothing for a map marker
     // while its picture decodes, so an arrow that is already loaded stays underneath (kk.me0)
@@ -749,9 +757,6 @@ bool NoFoe(const EdenDsmodHostApi* h){
     const auto shown=I(h,"fight.enemyVisibility");
     return shown==1||(shown==3&&I(h,"fight.count")==0&&I(h,"fight.target")==0&&F(h,"fight.enemyMax")==0);
 }
-// Whose slot is open on the Attacks page: 1-8 the leader's, 9-10 and 13-16 the first support's (assists,
-// Super Attacks), 11-12 and 17-20 the second one's.
-int SlotOwner(int pick){return pick<=8?0:pick<=10||(pick>=13&&pick<=16)?1:2;}
 // Records 5 to 11 are the fighters that can only support (Krillin, Tien...): the game gives them no
 // Super Attacks of their own to choose, only the two assists.
 bool HasPalette(int record){return record>=0&&(record<5||record>=12);}
@@ -899,8 +904,9 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     auto world=game::U(I(h,"ue.world"));
     if (game::Mem::Heap(world) && world!=s->currentWorld) {
         s->endHunt();s->currentWorld=world;
-        s->ranges.clear(); s->icons.clear(); s->quests.clear(); s->marks.clear(); s->map_row.clear();s->retired.clear();s->sideSteps.clear();s->phaseKey=0;s->lastHeading=-1;s->destinations=false;s->scale=s->focusScale=0;
+        s->ranges.clear(); s->icons.clear(); s->quests.clear(); s->marks.clear(); s->map_row.clear();s->retired.clear();s->areaQuests.clear();s->areaSets.clear();s->lastHeading=-1;s->destinations=false;s->scale=s->focusScale=0;
         s->game.points.clear(); s->game.points_scan.clear();
+        s->game.chests.clear(); s->game.chests_scan.clear();
         s->game.icons.clear(); s->game.icons_scan.clear();
         s->game.navi.clear(); s->game.navi_scan.clear();
         s->game.map=s->game.map_scan={-1,0}; s->game.k_map=0; s->game.cursor=0;
@@ -985,35 +991,55 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
                     if(x==1||x==2)++unlocked;
                 }
                 s->destinations=unlocked>=2;
-                // The game leaves the marker of a search area switched on when the quest is past it. So
-                // when a quest takes a step, the areas of its kind from before that step are over.
+                // The game leaves the marker of a search area switched on when the quest is past it. Each area
+                // goes with its own step, so the others of the same quest stay.
+                std::vector<AreaQuest> running;
+                auto add=[&](game::U key,int step){
+                    if(!unsigned(key))return;
+                    auto& name=s->questNames[unsigned(key)];
+                    if(name.empty()){
+                        name=mem.Name(unsigned(key));
+                        const auto at=name.find("_EVT_MAIN_");
+                        if(at!=std::string::npos)name.erase(at,9);
+                    }
+                    if(!name.empty())running.push_back({name,step});
+                };
                 const auto at=save+progress::CurrentQuest(s->story.story);
-                const auto id=mem.P(at);
-                const auto phase=mem.D(at+8);
-                auto retire=[&](bool side){for(auto& a:prior)if(a.side==side)s->retired.push_back(a);};
-                if(s->phaseKey && (s->phaseKey!=id||s->phaseStep!=phase))retire(false);
-                s->phaseKey=id;s->phaseStep=phase;
+                add(mem.P(at),int(mem.D(at+8)));
                 const auto list=mem.P(save+0x508a8);const unsigned count=mem.D(save+0x508b0);
                 static thread_local std::vector<uint8_t> raw;
                 if(count<=1024)raw.resize(count*0x48);
                 if(count<=1024&&(!count||(game::Mem::Heap(list)&&h->read_memory(h->userdata,list,raw.data(),raw.size())))){
-                    std::map<game::U,int> steps;
                     for(unsigned i=0;i<count;++i){
                         game::U key;int step;std::memcpy(&key,&raw[i*0x48],8);std::memcpy(&step,&raw[i*0x48+8],4);
-                        steps[key]=step;
+                        add(key,step);
                     }
-                    bool moved=false;    // a new substory alone does not end anything
-                    for(auto& [key,step]:s->sideSteps){const auto now=steps.find(key);if(now==steps.end()||now->second!=step)moved=true;}
-                    if(moved)retire(true);
-                    s->sideSteps.swap(steps);
+                    auto same=[](const game::Search& a,const game::Search& b){return a.x==b.x&&a.y==b.y&&a.radius==b.radius&&a.owner==b.owner;};
+                    auto in=[&](const auto& v,const game::Search& a){return std::any_of(v.begin(),v.end(),[&](auto& b){return same(a,b);});};
+                    auto& old=s->retired;auto& current=s->ranges;
+                    const auto& before=s->areaQuests;
+                    old.erase(std::remove_if(old.begin(),old.end(),[&](auto& a){return !in(current,a);}),old.end());
+                    // A marker whose name gives its step is judged anew each time, the others once.
+                    if(!before.empty())for(auto& a:current){
+                        const AreaQuest* quest;
+                        if(AreaStep(a.owner,running,quest)<0&&!in(old,a)&&!(a.side&&s->game.Marked(mem,a.actor))&&AreaOver(a.owner,a.side,in(prior,a),before,running))old.push_back(a);
+                    }
+                    std::map<std::string,int> sets;     // 1: one of its areas has a marker, 2: all are over
+                    for(auto& a:current){
+                        const auto set=AreaSetName(a.owner);
+                        if(!set.empty())sets[set]|=int(s->game.Marked(mem,a.actor));
+                    }
+                    for(auto i=s->areaSets.begin();i!=s->areaSets.end();)i=sets.count(i->first)?std::next(i):s->areaSets.erase(i);
+                    for(auto& [name,state]:sets)if(AreaSetOver(s->areaSets[name],name,state==1,running))state=2;
+                    auto unmarked=[&](const game::Search& a){
+                        const auto set=sets.find(AreaSetName(a.owner));
+                        return set!=sets.end()&&(set->second==2||(set->second==1&&!s->game.Marked(mem,a.actor)));
+                    };
+                    current.erase(std::remove_if(current.begin(),current.end(),[&](auto& a){
+                        return unmarked(a)||in(old,a)||AreaOver(a.owner,a.side,false,before,running)||s->game.Found(mem,a);}),current.end());
+                    s->areaQuests.swap(running);
                 }
             }
-            auto contains=[](const auto& v,const game::Search& a){
-                return std::any_of(v.begin(),v.end(),[&](auto& b){return a.x==b.x&&a.y==b.y&&a.radius==b.radius;});
-            };
-            auto& old=s->retired;auto& current=s->ranges;
-            old.erase(std::remove_if(old.begin(),old.end(),[&](auto& a){return !contains(current,a);}),old.end());
-            current.erase(std::remove_if(current.begin(),current.end(),[&](auto& a){return contains(old,a);}),current.end());
             // Landmark pictures belong to the field maps; the game shows none on town maps.
             if (s->map >= 0 && std::strncmp(kMaps[s->map].row, "Area", 4) == 0) {
                 const MapRow& r = kMaps[s->map];
@@ -1613,8 +1639,8 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
     if(a=="kk.focus"){s->focusing=!s->focusing;return EDEN_DSMOD_TRUE;}
     if(a.rfind("kk.swap.",0)==0){
         int dest=0;
-        auto group=[](int n){return n<=4?0:n<=8?1:n<=10?2:n<=12?3:n<=16?4:5;};
-        if(std::sscanf(a.c_str()+8,"%d",&dest)!=1||dest<1||dest>20||arg<1||arg>20||
+        auto group=[](int n){return n<=4?0:n<=8?1:2;};   // attacks, transformations, Support Attacks
+        if(std::sscanf(a.c_str()+8,"%d",&dest)!=1||dest<1||dest>10||arg<1||arg>10||
            arg==dest||group(int(arg))!=group(dest)||s->swapFrom)return EDEN_DSMOD_FALSE;
         s->swapFrom=int(arg);s->swapTo=dest;return EDEN_DSMOD_TRUE;
     }

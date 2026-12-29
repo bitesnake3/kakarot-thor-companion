@@ -120,10 +120,10 @@ void Nicks(Instance& s,const game::Mem& m){
     const auto* h=m.h;
     game::U actor[3]{};
     for(int i=0;i<3;++i){actor[i]=game::U(I(h,keys[i]));if(!game::Mem::Heap(actor[i])||(i&&actor[i]==actor[0]))actor[i]=0;}
-    const int chosen=Chosen(h),slot=int(I(h,"@flag:slotPick"));
+    const int chosen=Chosen(h);
     const auto& r=s.route;
     auto name=[&](int source)->std::string{
-        int who=source<3?source:source==3?(chosen>=1&&chosen<=2&&actor[chosen]?chosen:0):source==4?SlotOwner(slot):-1;
+        int who=source<3?source:source==3?(chosen>=1&&chosen<=2&&actor[chosen]?chosen:0):source==4?(chosen&&actor[chosen]?chosen:0):-1;
         unsigned type=0;std::string code;
         if(who>=0){
             if(!actor[who])return who?"":"Player";
@@ -146,6 +146,10 @@ void Nicks(Instance& s,const game::Mem& m){
     };
     std::string names[18];
     for(int i=0;i<18;++i)names[i]=name(i);
+    if(auto& rec=s.recap;rec.show){   // the winners keep their names while the Victory page is up
+        for(int i=0;i<3;++i){if(!rec.held)rec.nick[i]=names[i];else names[i]=rec.nick[i];}
+        if(rec.team[1].slot<0)names[1]=names[2];
+    }
     for(size_t i=0;i<std::size(kNicks);++i){
         auto& n=kNicks[i];auto& word=names[n.source];
         PubT(h,"kk.nk"+std::to_string(i),word.empty()?"":Text(n.w,n.h,n.px,n.align,n.fill,n.fx,word));

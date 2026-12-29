@@ -2,7 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 import json
-import battle, menu, party, startup
+import battle, menu, party, startup, victory
 import live, field, press
 import points_native
 import os
@@ -16,7 +16,7 @@ from art import (W,H,INK,CREAM,GOLD,PAPER,FADE,MINT,DARK,RUST,ORANGE,CREW,COLORS
 
 ROOT=Path(__file__).resolve().parents[1]
 TITLE='010051C0134F8000'
-VERSION='1.42.9'
+VERSION='1.45.4'
 RUNTIME=17
 OUT=ROOT/'out'
 BUILDER=Path(os.environ.get('EDEN_COMPANIONS',ROOT.parent/'eden-duo-companions'))/'tools/build_dualscreen_package.py'
@@ -478,31 +478,9 @@ def build():
     controls['enforce'].append(dict(flag='cmd.wake',value=False,action=wake,every_ms=64))
     rest=action('wake.end',kind='flag',flag='cmd.wake',value=0,enabled_bind=calc('wake.idle',need+' == 0'))
     controls['enforce'].append(dict(flag='cmd.wake',action=rest,every_ms=16))
-    import chrome
-    from PIL import Image
     widgets=[]
     pages.append(dict(id='victory',title='Victory',widgets=widgets))
-    def art(r,src,**kw):menu.image(widgets,r,src,**kw)
-    art([0,0,1240,1080],asset(chrome.ui('victory')))
-    # The leader's own bust, large on the right, in front of the band.
-    art([440,170,900,900],'',src_bind='kk.hero',scale_bind='va')
-    art([56,62,820,190],field.text(820,190,150,'Victory!','FFFFFF','l','G120803'),rotate=-4,scale_bind='vb')
-    art([44,330,520,452],asset(chrome.panel(520,452)),scale_bind='vc')
-    art([50,336,508,60],asset(chrome.fade(508,60,chrome.ORANGE)),scale_bind='vc',pivot=[254,220])
-    art([72,336,400,58],field.text(400,58,38,'Results','471A07'),scale_bind='vc',pivot=[232,220])
-    for i in range(3):
-        g=calc('win.row'+str(i),'kk.vRows > '+str(i));y=412+80*i
-        if i%2==0:art([52,y,504,76],asset(chrome.fade(504,76,['#00000044','#00000044'])),need_bind=g)
-        art([76,y+6,170,64],'',src_bind='kk.vl'+str(i),need_bind=g)
-        art([240,y+6,300,64],'',src_bind='kk.vv'+str(i),need_bind=g)
-    art([52,642,142,142],asset(chrome.disk(94)),scale_bind='vc',pivot=[252,-86])
-    art([76,666,94,94],'',src_bind='kk.face0',scale_bind='vc',pivot=[228,-110])
-    art([196,668,340,48],'',src_bind=battle.nick('fight.who',340,48,33,'FFF9EA'))
-    art([196,714,230,46],'',src_bind='kk.vLevel')
-    art([44,836,520,108],asset(chrome.pill(520,108,True)),y_bind='vd')
-    art([44,836,520,102],field.text(520,102,42,'Continue','321708','c'),y_bind='vd')
-    hit([0,0,1240,1080],action('dismissVictory',kind='module',action='kk.dismiss'),'Continue')
-    widgets.append(dict(type='bar',rect=[0,1066,1240,14],bind='kk.remaining',max_const=3300,color='#FFFFDF47',bg='#FF421706',frame=0))
+    victory.install(widgets,asset,action,hit,calc)
     for i,dest in enumerate(menu.IDS+['victory'],1):
         controls['page_binds'].append(dict(point='kk.nav',equals=i,when_equal=dict(page=dest)))
     table=press.install(pages,asset,field.text)
