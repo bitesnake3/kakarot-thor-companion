@@ -90,12 +90,13 @@ string BagArt(int cell,int size){
     return "module:kk:x:AT/Content/Art/UI/Icon_Item/Tex/Icon_Item:@"+to_string(cell%6*136)+","+
         to_string(cell/6*136)+",136,136:="+to_string(size)+","+to_string(size);
 }
+#include "kk_cookbook.inc"
 void Inventory(Instance& s,const Mem& m,U save){
     auto h=m.h;
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
-    if(!page||std::strcmp(page,"items")){s.bagGroup=-1;s.bagPick=0;return;}
-    int group=std::clamp(int(I(h,"@flag:bagTab")),0,5);
-    if(group!=s.bagGroup){s.bagGroup=group;if(group!=5)s.bagPick=0;s.bagDirty=true;}
+    const int group=s.cook.tab;
+    if(!page||std::strcmp(page,"items")){s.bagGroup=-1;s.bagPick=0;s.cook.part=0;PubI(h,"bag.tab",group);return;}
+    if(group!=s.bagGroup){s.bagGroup=group;if(group!=5&&!std::exchange(s.cook.keep,false))s.bagPick=0;s.bagDirty=true;}
     if(s.bagDirty||s.ticks%15==0||s.recovery.command){
         s.bagDirty=false;
         s.bagText.clear();s.bagNumbers.clear();
@@ -103,13 +104,13 @@ void Inventory(Instance& s,const Mem& m,U save){
         static constexpr int offsets[]={0,0xc00,0x1800,0x3000,0x4800};
         int count=0;
         const BagItem* chosen=nullptr;
-        if(group>=0&&group<5&&Mem::Heap(save)&&m.Read(BagAt(save,Purse(s.story.story))+offsets[group],data)){
+        if(group>=0&&group<5&&!(group==1&&s.cook.view)&&Mem::Heap(save)&&m.Read(BagAt(save,Purse(s.story.story))+offsets[group],data)){
             for(auto& item:bagItems)if(item.group==group&&data[item.slot*3]>0&&data[item.slot*3]<=999){
                 if(!chosen||s.bagPick==item.id)chosen=&item;
                 string n=to_string(count++);
                 s.bagNumbers["bag.id"+n]=item.id;
                 s.bagText["bag.num"+n]=Text(100,70,30,'r',"FFF9EA","-","x"+to_string(data[item.slot*3]));
-                s.bagText["bag.art"+n]=BagArt(item.icon,72);
+                {auto dish=group==1?Row(dishes,item.id):nullptr;s.bagText["bag.art"+n]=dish&&*dish->art?DishArt(dish->art,72):BagArt(item.icon,72);}
                 s.bagText["bag.row"+n]=Msg(384,70,32,'l',"FFF9EA","-","Item_"+to_string(item.id)+"_Name");
             }
         }
@@ -117,7 +118,7 @@ void Inventory(Instance& s,const Mem& m,U save){
         s.recovery.slot=chosen&&!group?chosen->slot:0;
         s.bagNumbers["bag.heal"]=HealButton(s.recovery.slot);
         if(chosen){
-            s.bagPick=chosen->id;
+            s.bagPick=chosen->id;s.bagHave=int(data[chosen->slot*3]);
             string row="Item_"+to_string(chosen->id);
             s.bagText["bag.name"]=Msg(520,56,36,'l',"471A07","-",row+"_Name");
             s.bagText["bag.have"]=Text(330,50,29,'l',"FFE9C0","-","You have "+to_string(data[chosen->slot*3]));
@@ -137,6 +138,8 @@ void Inventory(Instance& s,const Mem& m,U save){
                 }
             }
         }
+        CookView(s,m,save);
+        s.bagNumbers["bag.tab"]=group;
     }
     // HP of the three fighters for "Who gets it": the save record is what counts, the maximum comes from the status.
     static constexpr const char* keys[]={"fight.hero","fight.ally0","fight.ally1"};

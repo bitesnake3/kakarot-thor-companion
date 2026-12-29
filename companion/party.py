@@ -3,7 +3,7 @@ import json, math
 from pathlib import Path
 from PIL import Image,ImageDraw
 import battle,chrome
-from field import text,msg,tex
+from field import text,msg,tex,tick
 from menu import tabs,skill_badge,gate,image,GOLD,DARK,CREAM
 
 DATA=json.loads(Path(__file__).with_name('skilltree.json').read_text())
@@ -11,7 +11,7 @@ DATA=json.loads(Path(__file__).with_name('skilltree.json').read_text())
 MORE=json.loads(Path(__file__).with_name('dlctrees.json').read_text())
 TREES=[*enumerate(DATA['trees']),*((int(slot),tree) for slot,tree in MORE.items())]
 PASS=list(DATA['passive'])
-FLAGS=dict(bagTab=0,knowPick=0,fighter=0,treePick=0,slotPick=0,**{"cmd.open":0})
+FLAGS=dict(knowPick=0,fighter=0,treePick=0,slotPick=0,**{"cmd.open":0})
 PAGES={'stats':'Stats','tree':'Skill Tree','know':'Know-How'}
 SUBS=[('character','Attacks'),('stats','Stats'),('know','Know-How'),('tree','Skill Tree')]
 def reader(at,world,names):
@@ -442,14 +442,71 @@ class Screen:
         self.btn(577,786,585,90,'Hold to learn & equip',equip(9),True,self.cond('te.open && kk.eSlot > 0 && kk.eBuy'))
         w=self.ws[-1];w.update(on_hold=w.pop('on_tap'),hold_ms=650)
         self.drift(mark,y_bind='mw')
+    def uses(self,plain,rich,gift,cook,browse):
+        """What an item is good for: a meal or part with its needs, the list of uses, who a gift helps."""
+        self.img([850,234,340,44],'',self.cond(rich+' || '+gift),src_bind='bag.state')
+        self.img([850,280,340,38],'',rich,src_bind='bag.span')
+        self.img([850,314,340,72],'',rich,src_bind='bag.effect')
+        self.own(658,396,chrome.section(548),rich)
+        self.txt(680,396,270,40,'Permanent',26,'471A07','l',self.cond(rich+' && bag.dish'))
+        self.txt(680,396,270,40,'What it does',26,'471A07','l',self.cond(rich+' && bag.part'))
+        self.img([680,442,510,54],'',rich,src_bind='bag.boost')
+        need=self.cond(rich+' && bag.needs > 0')
+        self.own(658,504,chrome.section(548),need);self.txt(680,504,270,40,'You need',26,'471A07','l',need)
+        for i in range(5):
+            y=552+41*i;g=self.cond(rich+f' && bag.needs > {i}')
+            self.own(664,y,chrome.fade(536,39,['#2a150cB0']),g)
+            self.img([672,y,38,38],'',g,src_bind=f'bag.na{i}');self.img([722,y,330,38],'',g,src_bind=f'bag.nt{i}')
+            self.img([1014,y,140,38],'',g,src_bind=f'bag.nc{i}')
+            states=[self.asset(tick(30,on)) for on in (0,1)]
+            self.img([1163,y+4,30,30],states[0],g,bind=f'bag.nk{i}',src_names=states)
+        # Buttons. bag.go: 1 a place is near, 2 none here, 3 open the other list. bag.second: 1 pin, 2 unpin.
+        for i,k in enumerate(('Pin recipe','Unpin')):
+            self.btn(666,762,230,94,k,cook(4),False,self.cond(rich+f' && bag.second == {i+1}'))
+        self.btn(666,762,230,94,'Back',cook(7),False,self.cond(rich+' && bag.back'))
+        for half,g in ((True,rich),(False,self.cond(plain+' && bag.found'))):
+            x,w=(906,292) if half else (666,532)
+            on=self.cond(g+' && bag.go == 1');off=self.cond(g+' && bag.go == 2')
+            self.own(x,762,chrome.pill(w,94,True),on);self.own(x,762,chrome.slab(w,94,'#5b4a42','#8b7466',round_=True),off)
+            self.img([x+12,777,268,60] if half else [x+16,777,500,60],'',self.cond(g+' && bag.go > 0 && bag.go < 3'),src_bind='bag.goText' if half else 'bag.goWide')
+            self.hit([x,762,w,94],cook(3),'Show the nearest place on the map',on)
+        self.btn(666,762,532,94,'Cook more',cook(8),True,self.cond(rich+' && bag.go == 3'))
+        # Where it is found, and everything it goes into.
+        found=self.cond(plain+' && bag.found')
+        self.txt(850,290,340,38,'Found in',25,'FFE9C0','l',found);self.img([850,326,340,44],'',found,src_bind='bag.where')
+        listed=self.cond(plain+' && bag.uses > 0')
+        self.own(658,396,chrome.section(548),listed)
+        self.txt(680,396,270,40,'Used in',26,'471A07','l',self.cond(listed+' && bag.tab == 2'))
+        self.txt(680,396,270,40,'Builds',26,'471A07','l',self.cond(listed+' && bag.tab == 3'))
+        scroll=dict(id='uses',rect=[660,442,546,306],count_bind='bag.uses',row_h=102,bar='#FFFFE2A0',bar_w=8,reset_bind='bag.pick',show_bind=listed)
+        def row(**extra):
+            self.ws[-1].update(repeat=24,repeat_bind='bag.uses',repeat_dy=102,scroll='uses',**extra)
+        self.own(664,446,chrome.row(526,96),listed);row();self.ws[-1]['scroll']=scroll
+        self.img([672,456,74,74],'',listed,src_bind='bag.ua{i}');row()
+        self.img([756,451,296,46],'',listed,src_bind='bag.un{i}');row()
+        self.img([756,493,296,38],'',listed,src_bind='bag.ug{i}');row()
+        self.img([1046,451,136,84],'',listed,src_bind='bag.us{i}');row()
+        self.hit([666,447,520,94],self.action('bag.use',kind='module',action='kk.use',argument='$payload'),'See what it needs',listed);row(payload='$bag.ud{i}')
+        # Gifts.
+        self.img([850,284,340,44],'',gift,src_bind='bag.raise');self.img([850,330,340,40],'',gift,src_bind='bag.ranks')
+        self.own(658,396,chrome.section(548),gift);self.txt(680,396,270,40,'Who gains most',26,'471A07','l',gift)
+        for i in range(3):
+            y=450+104*i;g=self.cond(gift+f' && bag.gives > {i}')
+            self.own(664,y,chrome.row(536,98),g);self.img([676,y+5,84,84],'',g,src_bind=f'bag.ga{i}')
+            self.img([780,y+6,270,46],'',g,src_bind=f'bag.gn{i}');self.img([780,y+50,270,38],'',g,src_bind=f'bag.gp{i}')
+            self.img([1064,y+5,120,84],'',g,src_bind=f'bag.gg{i}')
+        self.txt(676,470,520,60,'Everyone on this board is at the limit',28,'FFE9C0','c',self.cond(gift+' && bag.gives == 0'))
     def supplies(self):
         """Items: list on the left, what it does and who gets it on the right."""
-        self.calc("bag.tab","@flag:bagTab > 0 ? @flag:bagTab : 0")
         idle=self.cond('kk.healPick == 0 && kk.healError == 0')
         ready=self.cond('kk.recover && pc.pad && pc.top == 0 && @flag:cmd.open == 0')
         browse=self.cond(idle+' && bag.tab < 5')
         selected=self.cond(browse+' && bag.count > 0')
         quick=self.cond(idle+' && bag.tab == 5')
+        def tab(i):
+            return self.action('bag.tab'+str(i),kind='module',action='kk.tab',argument=i)
+        def cook(i):
+            return self.action('cook'+str(i),kind='module',action='kk.cook',argument=i)
         def heal(i):
             return self.action('recover'+str(i),kind='module',action='kk.recover',argument=i)
         for i,(k,ic) in enumerate(zip(['Recovery','Meals','Ingredients','Materials','Gifts','Shortcuts'],[33,6,1,24,37,None])):
@@ -458,22 +515,33 @@ class Screen:
             if ic is None:self.own(x+70,26,palette_icon(58))
             else:self.img([x+68,24,62,62],battle.item_art(ic,62))
             self.txt(x+8,86,180,40,k,27,'FFF3D0','c');self.txt(x+8,86,180,40,k,27,'5A3A02','c',on)
-            self.hit([x,14,196,124],self.pick('bagTab',i),k,idle)
-        self.own(30,152,chrome.head(600,46),browse)
-        self.txt(50,152,300,44,'Item',28,'FFF3B8','l',browse);self.txt(300,152,308,44,'Have',26,'FFE9C0','r',browse)
+            self.hit([x,14,196,124],tab(i),k,idle)
+        # Meals: what is in the bag, or what the ingredients can make.
+        choice=self.cond(browse+' && bag.cooks');listed=self.cond(browse+' && bag.cooks == 0')
+        self.own(30,152,chrome.head(600,46),listed)
+        self.txt(50,152,300,44,'Item',28,'FFF3B8','l',listed);self.txt(300,152,308,44,'Have',26,'FFE9C0','r',listed)
+        for i,k in enumerate(('In bag','Can cook')):
+            x=30+296*i;on=self.cond(f'{choice} && bag.view == {i}');off=self.cond(f'{choice} && bag.view == {1-i}')
+            self.own(x,150,chrome.subtab(304,50),off);self.own(x,150,chrome.subtab(304,50,True),on)
+            self.txt(x,150,304,46,k,28,'FFF3D0','c',off);self.txt(x,150,304,46,k,28,'5A3A02','c',on)
+            self.hit([x+6,143,292,60],cook(i+1),k,off)
         scroll=dict(id='bag',rect=[26,204,610,668],count_bind='bag.count',row_h=95,bar='#FFFFE2A0',bar_w=8,reset_bind='bag.tab',show_bind=browse)
         choose=self.action('bag.select',kind='module',action='kk.bag',argument='$payload')
         def row(**extra):
             self.ws[-1].update(repeat=100,repeat_bind='bag.count',repeat_dy=95,scroll='bag',**extra)
         self.own(30,206,chrome.row(590,89),browse)
         row();self.ws[-1]['scroll']=scroll
+        self.own(30,206,chrome.row(590,89,off=True),'bag.off{i}')
+        row()
         self.own(30,206,chrome.row(590,89,True),'bag.on{i}')
         row()
         self.img([44,213,72,72],'',browse,src_bind='bag.art{i}')
         row()
         self.img([130,214,384,70],'',browse,src_bind='bag.row{i}')
         row()
-        self.img([510,214,100,70],'',browse,src_bind='bag.num{i}')
+        self.img([510,214,100,70],'',self.cond(browse+' && bag.view == 0'),src_bind='bag.num{i}')
+        row()
+        self.img([480,214,130,70],'',self.cond(browse+' && bag.view'),src_bind='bag.num{i}')
         row()
         self.hit([32,207,584,87],choose,'Inspect item',browse)
         row(payload='$bag.id{i}')
@@ -484,12 +552,14 @@ class Screen:
         self.own(676,232,chrome.tile(150,150,cols=('#8a7469','#6d5a50')),selected)
         self.own(684,240,chrome.box(134,132,10,['#7d695e','#5f4e45']),selected)
         self.img([688,243,126,126],'',selected,src_bind='bag.large')
-        cure=self.cond(selected+' && bag.heal');plain=self.cond(selected+' && bag.heal == 0')
+        cure=self.cond(selected+' && bag.heal');plain=self.cond(selected+' && bag.heal == 0 && bag.dish == 0 && bag.part == 0 && bag.gift == 0')
+        rich=self.cond(selected+' && (bag.dish || bag.part)');gift=self.cond(selected+' && bag.gift')
         self.txt(850,234,330,40,'Restores',27,'FFE9C0','l',cure)
         self.img([850,274,330,56],'',cure,src_bind='bag.give')
         self.img([850,328,330,50],'',cure,src_bind='bag.have')
-        self.img([850,282,330,50],'',plain,src_bind='bag.have')
-        self.img([677,410,510,148],'',plain,src_bind='bag.desc')
+        self.img([850,240,330,50],'',plain,src_bind='bag.have')
+        self.img([677,410,510,148],'',self.cond(plain+' && bag.uses == 0'),src_bind='bag.desc')
+        self.uses(plain,rich,gift,cook,browse)
         # Who gets it: the same fighter as on the Characters pages.
         self.own(658,398,chrome.section(548),cure);self.txt(680,398,260,40,'Who gets it',26,'471A07','l',cure)
         for i,key in enumerate(('fight.who','fight.ally0Who','fight.ally1Who')):
@@ -507,14 +577,19 @@ class Screen:
         self.txt(672,690,520,50,'HP is full',30,'CFFF8E','c',self.cond(calm+' && kk.fullHp'))
         self.img([672,690,520,50],'',self.cond(cure+' && kk.healNotice > 0'),src_bind='kk.healed')
         self.txt(672,690,520,50,'Not possible right now',29,GOLD,'c',self.cond(calm+' && kk.healthLive == 0'))
-        self.btn(666,762,230,94,'Shortcut',self.pick('bagTab',5),False,cure)
+        self.btn(666,762,230,94,'Shortcut',tab(5),False,cure)
         off=self.cond(cure+' && ('+ready+' == 0 || kk.healNotice > 0)')
         self.own(906,762,chrome.slab(292,94,'#5b4a42','#8b7466',round_=True),off);self.txt(906,762,292,90,'Use one',34,'C9B8AA','c',off)
         for i in range(1,7):
             self.btn(906,762,292,94,'Use one',heal(i),True,self.cond(f'{selected} && {ready} && bag.heal == {i} && kk.healNotice == 0'))
         self.tip('Choose who gets it, then tap Use one.',cure)
-        self.btn(666,762,532,94,'Set as battle shortcut',self.pick('bagTab',5),False,self.cond(plain+' && bag.tab == 0'))
-        self.tip('Tap an item to read about it.',self.cond(browse+' && bag.heal == 0'))
+        self.btn(666,762,532,94,'Set as battle shortcut',tab(5),False,self.cond(plain+' && bag.tab == 0'))
+        self.tip('Tap an item to read about it.',self.cond(browse+' && bag.heal == 0 && bag.dish == 0 && bag.part == 0 && bag.uses == 0 && bag.gift == 0'))
+        self.tip('Eat it from the main menu, under Items. The whole team gets the boost.',self.cond(rich+' && bag.dish && bag.view == 0'))
+        self.tip('Go cook shows the nearest place that makes it on your map.',self.cond(rich+' && bag.dish && bag.view'))
+        self.tip('Vehicle parts are built at an R&D spot.',self.cond(rich+' && bag.part'))
+        self.tip('Tap an entry to see everything it needs.',self.cond(plain+' && bag.uses > 0'))
+        self.tip('Give it to them on the Community page of the main menu.',gift)
         self.txt(48,450,1090,107,'Reload without saving',32,'FFAA81','c','kk.healError')
         def assign(i):
             return self.action('assign'+str(i),kind='module',action='kk.assign',argument=i)
@@ -539,7 +614,7 @@ class Screen:
             self.img([x+350,y+91,180,60],'',full,src_bind='kk.n.q'+str(i))
             self.own(x+8,y-6,letter(58),quick);self.txt(x+8,y-6,58,58,face,31,'FFF9EA','c',quick)
             self.hit([x+9,y+2,562,164],assign(i+1),'Slot '+face,self.cond(f'{well} && bag.change{i}'))
-        self.btn(30,690,580,96,'Back to Recovery',self.pick('bagTab',0),False,quick)
+        self.btn(30,690,580,96,'Back to Recovery',tab(0),False,quick)
         self.btn(630,690,580,96,'Remove a shortcut',assign(20),False,self.cond(well+' && bag.canDrop && bag.drop == 0'))
         self.btn(630,690,580,96,'Done',assign(20),True,drop)
         self.tip('Use them in a fight: tap one there, or hold Up and press its button.',quick)

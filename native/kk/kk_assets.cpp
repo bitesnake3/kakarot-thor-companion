@@ -368,7 +368,8 @@ std::string Library::Text(const std::string& key) {
         if (ReadFile(base + ".uasset", a) && ReadFile(base + ".uexp", b)) LoadMessages(a, b, text_);
     }
     auto it = text_.find(key);
-    return it == text_.end() ? std::string() : it->second;
+    if (it != text_.end()) return it->second;
+    return key == "Minimap_Mapicon_Bonfire" ? "Campfire" : std::string();   // no name in every version
 }
 
 bool Library::Fonts() {

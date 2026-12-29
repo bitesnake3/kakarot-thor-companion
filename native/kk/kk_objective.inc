@@ -108,7 +108,10 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
         PubT(h,k+"c",on?Text(130,50,28,'r',ok?"CFFF8E":"FFE98A","-",l.have<0?"Need "+std::to_string(l.want):std::to_string(l.have)+" / "+std::to_string(l.want)):"");
     }
     // Tracking and "Arrived!" bars stand below all of this.
-    PubI(h,"kk.drop",(both?72:0)+(open?open*50+16:0));
+    auto& cook=s.cook;const int quests=(both?72:0)+(open?open*50+16:0);
+    const int list2=cook.fold?0:cook.rows;
+    PubI(h,"kk.rcY",(show?74:0)+quests);
+    PubI(h,"kk.drop",quests+(cook.shown?72+(list2?list2*50+16:0):0));
     PubI(h,"kk.subPin",sub||alone);
     auto amount=pin.amount;
     if(rows||(pin.sub&&!side.id.empty()))amount.clear();   // the list below says it

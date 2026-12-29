@@ -29,7 +29,8 @@ const field={'bag.count':2,'bag.heal':0,'kk.returning':0,'kk.partyBusy':0,'kk.pi
 }
 console.log('Verified no mirrored controller keys, no way into the game menus, and request deadlines.');
 // Only instant heals work in the field. Use 1 requires a visible preview and no pending feedback.
-const healing={'kk.recover':1,'kk.fullHp':0,'kk.healthLive':1,...Object.fromEntries(Array.from({length:10},(_,i)=>['menu.heal'+i,1]))};
+const idle={'bag.tab':0,'bag.view':0,'bag.cooks':0,'bag.dish':0,'bag.part':0,'bag.gift':0,'bag.uses':0,'bag.go':0,'bag.second':0,'bag.back':0,'bag.found':0,'bag.needs':0,'bag.count':5,'bag.heal':0};
+const healing={...idle,'kk.recover':1,'kk.fullHp':0,'kk.healthLive':1,...Object.fromEntries(Array.from({length:10},(_,i)=>['menu.heal'+i,1]))};
 function recovery(changes){
  const v=snapshot(M.flags,{...field,...healing,...changes});
  const taps=pages.items.filter(w=>w.on_tap&&visible(w,v)).map(w=>M.actions[w.on_tap]);
@@ -47,7 +48,7 @@ for(const change of [{'kk.recover':0},{'pc.top':1},{'fight.enemyVisibility':3,'f
 console.log('Verified recovery selection, inventory, preview and field gates.');
 
 function assignment(changes){
- const v=snapshot({...M.flags,bagTab:5},{...field,'bag.error':0,'bag.allowed':1,'bag.busy':0,'bag.drop':0,'bag.canDrop':1,'bag.change0':1,'bag.change1':0,'bag.change2':1,'bag.change3':1,...changes});
+ const v=snapshot({...M.flags},{'bag.tab':5,...field,'bag.error':0,'bag.allowed':1,'bag.busy':0,'bag.drop':0,'bag.canDrop':1,'bag.change0':1,'bag.change1':0,'bag.change2':1,'bag.change3':1,...changes});
  return pages.items.filter(w=>w.on_tap&&visible(w,v)).map(w=>M.actions[w.on_tap]).filter(a=>a.action==='kk.assign').map(a=>a.argument);
 }
 assert.deepEqual(assignment({}),[1,3,4,20]);
@@ -56,3 +57,24 @@ assert.deepEqual(assignment({'bag.error':1}),[]);
 assert.deepEqual(assignment({'bag.drop':1,'bag.allowed':0}),[1,3,4,20]);
 console.log('Slot replacement, guarded empty slots, review and cancel passed.');
 
+// What the bag is good for: the right buttons in every state, and no two taps on one spot.
+function bag(changes){
+ const v=snapshot(M.flags,{...field,...idle,'bag.count':5,...changes});
+ const seen=pages.items.filter(w=>w.on_tap&&visible(w,v)),rects=[];
+ for(const w of seen){
+  const [x,y,a,b]=w.rect;
+  for(const [l,t,r,d] of rects)assert.ok(x>=r||y>=d||x+a<=l||y+b<=t,JSON.stringify(changes)+' '+w.on_tap);
+  rects.push([x,y,x+a,y+b]);
+ }
+ return seen.map(w=>M.actions[w.on_tap]).filter(a=>['kk.cook','kk.use'].includes(a.action)).map(a=>a.action==='kk.use'?'use':a.argument).sort();
+}
+const dish={'bag.tab':1,'bag.cooks':1,'bag.dish':1,'bag.needs':3};
+assert.deepEqual(bag({...dish,'bag.go':3}),[2,8]);                                  // in the bag: other list, cook more
+assert.deepEqual(bag({...dish,'bag.view':1,'bag.go':1,'bag.second':1}),[1,3,4]);     // back, go cook, pin
+assert.deepEqual(bag({...dish,'bag.view':1,'bag.go':2,'bag.second':2}),[1,4]);       // no cook here
+assert.deepEqual(bag({'bag.tab':1,'bag.cooks':0,'bag.dish':1}),[]);                 // a story with its own bag
+assert.deepEqual(bag({'bag.tab':2,'bag.uses':2,'bag.found':1,'bag.go':1}),[3,'use']);
+assert.deepEqual(bag({'bag.tab':2,'bag.uses':2,'bag.found':1,'bag.go':2}),['use']);
+assert.deepEqual(bag({'bag.tab':3,'bag.part':1,'bag.back':1,'bag.go':1,'bag.needs':3}),[3,7]);
+assert.deepEqual(bag({'bag.tab':4,'bag.gift':1,'bag.gives':3}),[]);
+console.log('Meals, ingredients, materials and gifts: the right buttons in every state.');

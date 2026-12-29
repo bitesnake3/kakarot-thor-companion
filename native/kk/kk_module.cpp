@@ -569,7 +569,16 @@ struct Instance {
     Shortcuts shortcuts;
     bool fastOpen=false;game::U fastWorld=0;
     int idle=0,rest=0,faults=0;   // ticks without Sample, ticks to wait after an error
-    int bagGroup=-1,bagPick=0;
+    int bagGroup=-1,bagPick=0,bagHave=0;
+    // Items tab: what the bag is good for (kk_cookbook.inc).
+    struct Cook {
+        int tab=0,view=0,part=0,lead=0,pin=0,area=0,lack=0,rows=0;   // view: 1 = what can be cooked
+        bool shown=false,keep=false,fold=false,fresh=true,go=false,ok[5]{};
+        std::vector<int> targets;            // marker kinds the big button looks for
+        std::array<int,80> near{};           // yards to the nearest marker of each kind, -1 none here
+        std::map<std::string,std::string> text;
+        Cook(){near.fill(-1);}
+    } cook;
     bool bagDirty=true;
     std::map<std::string,std::string> questText;   // list on the Story page, published only there
     std::map<std::string,int> questNumbers;
@@ -907,6 +916,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         s->ranges.clear(); s->icons.clear(); s->quests.clear(); s->marks.clear(); s->map_row.clear();s->retired.clear();s->areaQuests.clear();s->areaSets.clear();s->lastHeading=-1;s->destinations=false;s->scale=s->focusScale=0;
         s->game.points.clear(); s->game.points_scan.clear();
         s->game.chests.clear(); s->game.chests_scan.clear();
+        s->game.fires.clear(); s->game.fires_scan.clear();
         s->game.icons.clear(); s->game.icons_scan.clear();
         s->game.navi.clear(); s->game.navi_scan.clear();
         s->game.map=s->game.map_scan={-1,0}; s->game.k_map=0; s->game.cursor=0;
@@ -1306,13 +1316,14 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         }
     }
     // Preserve a pin by game type and location, never by its transient slot.
-    auto resolve=[&](int64_t& index,const Instance::Location& pin){
+    auto resolve=[&](int64_t& index,Instance::Location& pin){
         if(index<0)return;
         double nearest=500;index=kNone;
         for(int i=0;i<kSlots;++i)if(slots[i].on&&types[i]==pin.type){
             double d=std::hypot(slots[i].x-pin.x,slots[i].y-pin.y);
             if(d<nearest){nearest=d;index=i;}
         }
+        if(index>=0){pin.x=slots[size_t(index)].x;pin.y=slots[size_t(index)].y;}   // dinosaurs walk about
     };
     const bool wasTracked=live&&s->tracked>=0;
     resolve(s->selected,s->pick);resolve(s->tracked,s->track);
@@ -1367,6 +1378,11 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     PubI(h,"kk.hunt",s->hunting);
     PubT(h,"kk.huntText",Text(366,94,30,'c',"FFDA57","-",s->tracked>=0?"Tracking ball":nearestSlot(28)<0?"None in this area":"Find nearest"));
     int nearby=nearestSlot(26),source=nearestSlot(s->journal.source);
+    s->cook.area=live?area:0;
+    for(int k:{1,2,3,5,6,7,8,17,18,64}){
+        const int i=nearestSlot(k);
+        s->cook.near[size_t(k)]=i<0?-1:int(std::round(std::hypot(slots[i].x-px,slots[i].y-py)/914.4))*10;
+    }
     PubI(h,"kk.hasSource",source>=0?s->journal.source:0);
     PubI(h,"kk.nearby",nearby>=0);
     // A blue marker here or a substory in progress puts the dot on the Story tab.
@@ -1401,6 +1417,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         PubT(h,"kk.nearText",Text(560,60,30,'l',"FFF9EA","-","Nearest substory   "+std::to_string(yards)+" yd"));
     }
     int dest=s->journal.request==1?nearby:s->journal.request==2?source:-1;
+    if(std::exchange(s->cook.go,false)&&!s->cook.targets.empty())dest=nearestSlot(s->cook.targets[0]);
     if(dest>=0){
         s->track={slots[dest].x,slots[dest].y,types[dest]};s->tracked=dest;
         s->selected=kNone;s->focusing=false;s->key_open=false;s->placing=false;s->pulses=64;
@@ -1416,7 +1433,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
           case 24:case 26:case 47:case 53:case 59:return 1;
           case 6:case 7:case 8:case 33:case 60:case 65:return 2;
           case 30:case 31:case 32:case 34:case 35:case 36:case 40:case 41:case 49:case 50:case 52:return 3;
-          case 1:case 2:case 3:case 10:case 17:case 18:case 51:case 54:case 55:case 58:case 66:case 68:case 69:return 4;
+          case 1:case 2:case 3:case 10:case 17:case 18:case 51:case 54:case 55:case 58:case 64:case 66:case 68:case 69:return 4;
           case 28:return 5;
           case 5:return 6;
           case 15:case 16:case 25:case 27:case 39:case 48:return 7;
@@ -1590,9 +1607,33 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
         if(((arg<1||arg>4)&&arg!=20)||s->bagEdit.command)return EDEN_DSMOD_FALSE;
         s->bagEdit.command=int(arg);return EDEN_DSMOD_TRUE;
     }
+    if(a=="kk.tab"){
+        if(arg<0||arg>5)return EDEN_DSMOD_FALSE;
+        s->cook.tab=int(arg);s->cook.part=0;s->bagDirty=true;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.use"){   // a recipe or part from the list of uses
+        if(s->bagGroup==2&&arg>0){s->cook.tab=1;s->cook.view=1;s->cook.keep=true;s->bagPick=s->cook.lead=int(arg);}
+        else if(s->bagGroup==3&&arg>0)s->cook.part=int(arg);
+        else return EDEN_DSMOD_FALSE;
+        s->bagDirty=true;return EDEN_DSMOD_TRUE;
+    }
+    if(a=="kk.cook"){
+        auto& c=s->cook;s->bagDirty=true;
+        switch(arg){
+            case 1:case 2:c.view=int(arg)-1;c.lead=0;s->bagPick=0;return EDEN_DSMOD_TRUE;
+            case 3:if(c.targets.empty())return EDEN_DSMOD_FALSE;c.go=true;return EDEN_DSMOD_TRUE;
+            // One list open at a time: the recipe or the quest above it.
+            case 4:c.pin=c.pin==s->bagPick?0:s->bagPick;c.fresh=true;c.fold=false;s->listFold=s->listFold||c.pin;return EDEN_DSMOD_TRUE;
+            case 5:c.fold=!c.fold;s->listFold=s->listFold||!c.fold;return EDEN_DSMOD_TRUE;
+            case 6:c.pin=0;return EDEN_DSMOD_TRUE;
+            case 7:c.part=0;return EDEN_DSMOD_TRUE;
+            case 8:c.view=1;c.lead=s->bagPick;return EDEN_DSMOD_TRUE;
+            default:return EDEN_DSMOD_FALSE;
+        }
+    }
     if(a=="kk.bag"){
         if(arg<=0||s->bagGroup<0)return EDEN_DSMOD_FALSE;
-        s->bagPick=int(arg);s->bagDirty=true;s->recovery.notice=0;return EDEN_DSMOD_TRUE;
+        s->cook.part=0;s->bagPick=int(arg);s->bagDirty=true;s->recovery.notice=0;return EDEN_DSMOD_TRUE;
     }
     if(a=="kk.tree"){
         if(arg<1||arg>15)return EDEN_DSMOD_FALSE;
@@ -1720,6 +1761,7 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
         }else return EDEN_DSMOD_FALSE;
     } else if(a=="kk.listFold"){
         s->listFold=!s->listFold;
+        if(!s->listFold)s->cook.fold=true;
     } else if(a=="kk.untrack"){
         s->tracked=kNone;
     } else if (a == "kk.maptap") {  // an empty map tap closes the card (placing is read in Sample)

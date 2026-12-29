@@ -110,7 +110,7 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor,int ally0=-1,in
     }
     // Pinned or tracked from Story: show it on the map right away.
     if(s.journal.go>0){
-        if(page!="story"||nav||I(h,"pc.top"))s.journal.go=0;
+        if((page!="story"&&page!="items")||nav||I(h,"pc.top"))s.journal.go=0;
         else{--s.journal.go;nav=1;}
     }
     PubI(h,"kk.nav",nav);

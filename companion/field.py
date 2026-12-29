@@ -358,6 +358,26 @@ def install(widgets, asset, action, hit, go, calc):
     move(mark,x_bind='mj')
     focus=mod('kk.focus')
     hit([inset,126,W-2*inset,70],focus,'Show objective',calc('mapJump','mapObjective && kk.hunt != 1 && kk.subPin == 0 && kk.canFocus && mapTools'))
+    # The pinned recipe: a strip like the quests', under them, with its shopping list.
+    pin=calc('mapCook','kk.rcOn && kk.keyOpen == 0 && kk.hunt != 1 && kk.ready')
+    rc=dict(need_bind=pin,y_bind='kk.rcY')
+    own(inset,126,chrome.slab(W-2*inset,66,'#1d3a16','#9BE05A',86),**rc)
+    img([inset+18,130,58,58],'',src_bind='kk.rcArt',**rc)
+    img([inset+97,129,640,56],'',src_bind='kk.rcName',**rc)
+    img([inset+752,129,300,56],'',src_bind='kk.rcState',**rc)
+    states=[asset(arrow(34,d)) for d in (0,1)]
+    img([inset+1068,142,34,34],states[0],bind='kk.rcFold',src_names=states,**rc)
+    own(inset+1130,142,glyph('x',34,'#fff8e0'),**rc)
+    hit([inset,126,1110,66],mod('kk.cook',5),'Show or hide the shopping list',pin);widgets[-1].update(y_bind='kk.rcY')
+    hit([inset+1112,120,96,76],mod('kk.cook',6),'Unpin the recipe',pin);widgets[-1].update(y_bind='kk.rcY')
+    for i in range(5):
+        g=calc(f'mapNeed{i}',f'mapCook && kk.rcRows > {i}');at=dict(need_bind=g,y_bind='kk.rcY')
+        own(inset+40,198+50*i,chrome.fade(560,48,['#16300fE8','#16300fD0'],True),**at)
+        own(inset+40,198+50*i,chrome.fade(5,48,['#9BE05A','#9BE05A']),**at)
+        ticks=[asset(tick(38,on)) for on in (0,1)]
+        img([inset+58,203+50*i,38,38],ticks[0],bind=f'kk.rcK{i}',src_names=ticks,**at)
+        img([inset+112,197+50*i,330,50],'',src_bind=f'kk.rcN{i}',**at)
+        img([inset+450,197+50*i,130,50],'',src_bind=f'kk.rcC{i}',**at)
     # A tap on the side quest rolls its list up. An arrow says so.
     for k,(cond,y) in enumerate([('mapSide && kk.listFold',200),('mapObjective && kk.subPin && kk.sideOn == 0 && kk.listFold',128)]):
         g=calc('mapFold'+str(k),cond+' && mapTools')

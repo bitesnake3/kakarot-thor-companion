@@ -371,7 +371,7 @@ static constexpr const char* transformations[] = {
 void BattleItems(Instance& s,const game::Mem& m,game::U records){
     auto h=m.h;
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
-    bool here=page&&!std::strcmp(page,"items")&&I(h,"@flag:bagTab")==5;
+    bool here=page&&!std::strcmp(page,"items")&&s.cook.tab==5;
     auto& edit=s.bagEdit;
     int command=std::exchange(edit.command,0);
     const int purse=Purse(s.story.story);
@@ -578,6 +578,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     }
     LAP("L progress");
     progress::Inventory(s,m,records);
+    progress::PinnedRecipe(s,m,records,pageNow=="live");
     {
         const bool other=(chosenFighter==1||chosenFighter==2)&&treeActor>=0;
         progress::RecoveryAction(s,m,records,other?treeActor:lead,other?chosenFighter:0);

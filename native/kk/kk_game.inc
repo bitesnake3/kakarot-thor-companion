@@ -71,10 +71,10 @@ struct State {
     U k_table=0;
     Ref passive{-1,0};
     U k_skill=0; Ref skill{-1,0};
-    U k_point = 0, k_icon = 0, k_navi = 0, k_map = 0, k_chest = 0;
+    U k_point = 0, k_icon = 0, k_navi = 0, k_map = 0, k_chest = 0, k_fire = 0;
     // Scan in progress and its finished results.
     int32_t cursor = 0;
-    std::vector<Ref> icons_scan, navi_scan, icons, navi, points_scan, points, chests_scan, chests;
+    std::vector<Ref> icons_scan, navi_scan, icons, navi, points_scan, points, chests_scan, chests, fires_scan, fires;
     Ref map_scan{-1, 0}, map{-1, 0};
     std::vector<uint8_t> chunk;
     // Objects of no interest, by slot: nothing is read of them again while the slot holds the same one,
@@ -83,7 +83,7 @@ struct State {
     std::vector<uint32_t> dull;U kinds=0;unsigned pass=0;bool fought=false,menu=false;
     static uint32_t Tag(U o){return uint32_t(o>>3)|1u;}
     U Kinds()const{
-        U x=0;for(U k:{class_class,bpgc,wbpgc,k_party,k_party01,k_loading,k_demo,k_manager,k_community,k_command,k_table,k_skill,k_point,k_icon,k_navi,k_map,k_chest})x=x*1099511628211ull+k;
+        U x=0;for(U k:{class_class,bpgc,wbpgc,k_party,k_party01,k_loading,k_demo,k_manager,k_community,k_command,k_table,k_skill,k_point,k_icon,k_navi,k_map,k_chest,k_fire})x=x*1099511628211ull+k;
         return x;
     }
 
@@ -145,13 +145,14 @@ struct State {
                 const U k = m.P(o + 0x10);
                 if (!k) continue;
                 if (k == class_class || (bpgc && k == bpgc) || (wbpgc && k == wbpgc)) {
-                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_chest && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) { known=Tag(o); continue; }
+                    if (k_demo && k_manager && k_icon && k_point && k_navi && k_map && k_chest && k_fire && k_skill && k_table && k_command && k_loading && (k != wbpgc || !inMenu)) { known=Tag(o); continue; }
                     const std::string n = m.ObjName(o);
                     if (n == "BlueprintGeneratedClass") bpgc = o;
                     else if (n == "WidgetBlueprintGeneratedClass") wbpgc = o;
                     else if (n == "AT_UIMiniMapIcon") k_point = o;
                     else if (n == "ATMapIconComponent") k_icon = o;
                     else if (n == "TreasureAccessPoint") k_chest = o;
+                    else if (n == "BonfireAnimationPlayer") k_fire = o;   // one stands at every campfire
                     else if (n == "AT_UIMiniMapNaviIcon") k_navi = o;
                     else if (n == "ATDemoManageComponent") k_demo=o;
                     else if (n == "ATCommunityManager") k_manager=o;
@@ -192,7 +193,7 @@ struct State {
                         if (PartyName(m.ObjName(o)) && (OnScreen(m,o) || !Alive(m,party) || !OnScreen(m,party.ptr))) party={i,o};
                     }
                 }
-                if (k != k_icon && k != k_point && k != k_navi && k != k_map && k != k_chest) {
+                if (k != k_icon && k != k_point && k != k_navi && k != k_map && k != k_chest && k != k_fire) {
                     if(k!=k_demo&&k!=k_manager&&k!=k_community&&k!=k_loading&&k!=k_command&&k!=k_table&&k!=k_skill&&k!=k_party&&k!=k_party01)known=Tag(o);
                     continue;
                 }
@@ -200,6 +201,7 @@ struct State {
                 if (k == k_icon) icons_scan.push_back({i, o});
                 else if (k == k_point) points_scan.push_back({i,o});
                 else if (k == k_chest) chests_scan.push_back({i,o});
+                else if (k == k_fire) fires_scan.push_back({i,o});
                 else if (k == k_navi) navi_scan.push_back({i, o});
                 else map_scan = {i, o};
             }
@@ -208,6 +210,7 @@ struct State {
         if (cursor >= num) {  // one full pass: publish its results, start the next
             points.swap(points_scan); points_scan.clear();
             chests.swap(chests_scan); chests_scan.clear();
+            fires.swap(fires_scan); fires_scan.clear();
             icons.swap(icons_scan); navi.swap(navi_scan); map = map_scan;
             icons_scan.clear(); navi_scan.clear(); map_scan = {-1, 0};
             cursor = 0;++pass;
@@ -295,6 +298,12 @@ struct State {
             if (!b[8] || b[0] == 0 || b[0] >= 70 || b[0] == 20 || b[0] == 21 || b[0] == 29) continue;  // not shown / player / markers
             double x, y;
             if (ActorPos(m, m.P(r.ptr + 0x20), x, y)) out.push_back({x, y, b[0]});
+        }
+        // Campfires. The game has an icon for them but leaves them off this map.
+        if (Alive(m,map)) for (const Ref& r : fires) {
+            double x, y;
+            if (Alive(m,r) && ActorPos(m,r.ptr,x,y) && std::none_of(out.begin(),out.end(),[&](const Icon& ic){
+                return ic.type==64 && std::abs(ic.x-x)<500 && std::abs(ic.y-y)<500;})) out.push_back({x,y,64});
         }
         // Some v1.70 POIs use the minimap target list without an active world
         // icon component. Only accept entries owned by this map, and avoid

@@ -6,8 +6,8 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 ## What it shows
 
-- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. Search areas and nearby Dragon Balls are shown as on the game's own map, and an area goes once you have found what is in it. Your main objective and your side quest stay in view, with the items the side quest still needs. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
-- **Items**: recovery items, meals, ingredients, materials and gifts. Heal the leader or a support, and set the four battle shortcuts.
+- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. Search areas and nearby Dragon Balls are shown as on the game's own map, and an area goes once you have found what is in it. Campfires are shown too, which the game's own map leaves out. Your main objective and your side quest stay in view, with the items the side quest still needs. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
+- **Items**: heal the leader or a support, and set the four battle shortcuts. Meals lists what your ingredients can make, with the boosts and what is missing. Go cook tracks the nearest place that makes it, and a pinned recipe keeps its shopping list on the map. Ingredients and materials show what they go into and where to get more, and gifts show who on the Community board gains most.
 - **Characters**: attacks, transformations and support attacks on one page, stats, Know-How and the whole Skill Tree, for the leader and both supports. Tap or drag to change attacks, hold to learn a skill, then equip it from the same panel.
 - **Story**: your quests with what to do, items to bring and rewards, and the finished ones. Pin a quest to the map.
 - **Community**: all seven boards. Drag members, see what each one would add, undo, and compare layouts.
@@ -15,7 +15,7 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 Signs tell you when something is waiting: a blue dot for side quests here or in another area, and a red number for skills you can afford, on the Characters tab, on the fighter and on the Skill Tree button.
 
-Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and open their own travel map where the game has one. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, and while a scene plays, one waiting screen is shown.
+Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and open their own travel map where the game has one. Recipes, uses and gift advice are not shown in the ones that have their own bag. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, and while a scene plays, one waiting screen is shown.
 
 ## Screenshots
 
@@ -34,7 +34,8 @@ The companion alone:
 <tr><td align="center"><img src="screenshots/know-how.jpg" width="260" alt="Know-How"><br>Know-How</td><td align="center"><img src="screenshots/skill-tree.jpg" width="260" alt="Skill Tree"><br>Skill Tree</td><td align="center"><img src="screenshots/skill-learn.jpg" width="260" alt="Learning a skill"><br>Learning a skill</td></tr>
 <tr><td align="center"><img src="screenshots/story.jpg" width="260" alt="A side quest"><br>A side quest</td><td align="center"><img src="screenshots/story-done.jpg" width="260" alt="Finished stories"><br>Finished stories</td><td align="center"><img src="screenshots/battle-vegito.jpg" width="260" alt="Fighting as Vegito"><br>Fighting as Vegito</td></tr>
 <tr><td align="center"><img src="screenshots/victory.jpg" width="260" alt="Victory with the team"><br>Victory with the team</td><td align="center"><img src="screenshots/victory-alone.jpg" width="260" alt="Victory alone"><br>Victory alone</td><td align="center"><img src="screenshots/support-attacks.jpg" width="260" alt="A support with a skill to learn"><br>A support with a skill to learn</td></tr>
-<tr><td align="center"><img src="screenshots/search-areas.jpg" width="260" alt="Search areas of a side quest"><br>Search areas of a side quest</td><td align="center"><img src="screenshots/dragon-balls.jpg" width="260" alt="Dragon Balls on the map"><br>Dragon Balls on the map</td></tr>
+<tr><td align="center"><img src="screenshots/search-areas.jpg" width="260" alt="Search areas of a side quest"><br>Search areas of a side quest</td><td align="center"><img src="screenshots/dragon-balls.jpg" width="260" alt="Dragon Balls on the map"><br>Dragon Balls on the map</td><td align="center"><img src="screenshots/can-cook.jpg" width="260" alt="What you can cook"><br>What you can cook</td></tr>
+<tr><td align="center"><img src="screenshots/recipe-map.jpg" width="260" alt="A pinned recipe on the map"><br>A pinned recipe on the map</td><td align="center"><img src="screenshots/ingredients.jpg" width="260" alt="What an ingredient is used in"><br>What an ingredient is used in</td><td align="center"><img src="screenshots/materials.jpg" width="260" alt="A vehicle part"><br>A vehicle part</td></tr>
 </table>
 
 ## Requirements
@@ -44,7 +45,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.45.4 was tested on the Eden Duo desktop build. Version 1.45.1 has been used on an AYN Thor.
+Version 1.46.0 was tested on the Eden Duo desktop build and has been used on an AYN Thor.
 
 ## Install
 
