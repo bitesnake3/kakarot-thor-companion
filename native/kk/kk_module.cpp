@@ -167,41 +167,88 @@ struct Slot {
     std::string icon, title, body;  // image keys and message rows
 };
 
+// Community boards: tap a spot or a member, look at the result, then confirm (kk_community.inc).
 struct CommunityState {
-    int board=-1,slot=-1,person=0,preview=0,link=0,page=0,step=0,wait=0,timeout=0,last=0;
-    struct Layout {int grid[32]{};};
-    Layout layouts[7][2]{},baseline{};
-    int panel=0,bank=-1,layoutRequest=0;
-    int previous[32]{},expected[32]{},undo=0,undoBoard=-1,undoSlot=-1;
-    bool details=false,stats=false,blocked=false;
-    int hover=-1,dragged=0,potential[160]{},best[160]{},rankUp=0;
-    std::chrono::steady_clock::time_point lastEdit{};
-    int fieldRequest=0,drop=-1,dropId=0,glow=0;
-    int ids[7][32]{}, level[7]{},points[160]{};
-    game::U widget=0,save=0,held=0;
+    enum Mode {Idle,Spot,Pick,Card,Move,Replace,Remove,Link};
+    struct Grid {int board=-1,grid[32]{};};
+    struct Step {int id=0,spot=0,board=-1;};                       // board: he is on that one now
+    struct Bond {int link=0,state=0,delta=0,net=0;std::vector<Step> plan;std::string foot;std::vector<int> mates,marks;};
+    int board=-1,mode=Idle,back=Idle;
+    int spot=-1,pick=0,first=0,who=0,home=-1,cur=0,lit=0;                  // lit: the spots of the link just made
+    int bond=-1;                                                   // the link that is open (row of links[])
+    std::vector<Step> plan;std::vector<Bond> bonds;game::U bondKey=0;
+    int panel=0,bank=-1,request=0,layoutRequest=0;                 // layouts; request: 1 confirm, 3 undo
+    Grid layouts[7][2]{},baseline{};
+    std::vector<Grid> before,after;                                // the last change, for Undo
+    int rose=0;                                                    // the rank the last change reached, 0 if it did not rise
+    bool stats=false,blocked=false,ready=false;
+    int hover=-1,dragged=0,drop=-1,dropId=0;
+    int potential[160]{},best[160]{},worth[160][32]{};
+    int ids[7][32]{},level[7]{},points[160]{};
+    game::U widget=0,save=0;
     std::map<game::U,int> serial;
-    std::vector<int> pool;
-    bool choosing=false,dirty=true;
-    std::string note;
-    void clear(){panel=layoutRequest=0;bank=-1;rankUp=0;details=stats=false;fieldRequest=glow=dropId=0;drop=-1;slot=-1;person=preview=link=page=0;choosing=false;note.clear();dirty=true;}
-    bool select(int arg){
-        if(step)return false;
-        note.clear();dirty=true;
-        if(arg==-1){clear();return true;}
-        if(arg>=0 && arg<700){
-            if(board<0||board!=arg/100||arg%100>=32||choosing)return false;
-            if(details&&slot==arg%100 && !preview){clear();return true;}
-            clear();slot=arg%100;person=ids[board][slot];details=person!=0;return true;
+    std::vector<int> pool,order;
+    bool dirty=true,bad=false;                                     // bad: the note is a refusal
+    std::string note,noteKey;                                      // noteKey: a ready text image instead
+    void hush(){note.clear();noteKey.clear();bad=false;}
+    void say(const std::string& t,bool refusal=false){hush();note=t;bad=refusal;}
+    void clear(){mode=back=Idle;spot=home=bond=-1;pick=who=cur=lit=0;plan.clear();panel=request=layoutRequest=0;bank=-1;stats=false;drop=-1;dropId=0;hush();dirty=true;}
+    int count=0;                                                   // spots of the open board
+    int at(int id)const{if(id>0&&board>=0)for(int t=0;t<count;++t)if(ids[board][t]==id)return t;return -1;}
+    void open(int id){lit=0;mode=Card;who=id;home=at(id);spot=-1;pick=bond=0;bond=-1;plan.clear();}
+    bool tapSpot(int j){
+        if(j<0||j>=count)return false;
+        const int id=ids[board][j];
+        hush();lit=0;dirty=true;
+        if(mode==Pick||mode==Move){
+            if(!j){say("The leader always stays in this spot");return true;}
+            if(mode==Move&&j==home){mode=Card;return true;}
+            spot=j;return true;
         }
-        if(arg==705){bool view=!stats;clear();stats=view;return true;}
-        if(slot<0&&!preview)return false;
-        if(arg==700||arg==701){glow=0;link+=arg==700?-1:1;return true;}
-        if(arg==702){if(person||!slot)return false;choosing=true;preview=link=page=0;return true;}
-        if(arg==703||arg==704){page+=arg==703?-1:1;return true;}
-        if(arg>=710 && arg<870 && choosing){
-            int i=arg-710;
-            if(i<0||i>=int(pool.size()))return false;
-            preview=pool[i];choosing=false;link=0;glow=90;return true;
+        if(mode==Link&&cur>=0&&cur<int(plan.size())){
+            if(!j){say("The leader always stays in this spot");return true;}
+            for(auto& p:plan)if(p.spot==j)p.spot=plan[size_t(cur)].spot;
+            plan[size_t(cur)].spot=j;return true;
+        }
+        if((mode==Spot&&j==spot)||(mode==Card&&j==home)){clear();return true;}
+        const bool replace=mode==Replace;
+        clear();
+        if(id){open(id);(void)replace;}
+        else{mode=Spot;spot=j;}
+        return true;
+    }
+    bool tapMember(int id){
+        if(std::find(pool.begin(),pool.end(),id)==pool.end())return false;
+        hush();lit=0;dirty=true;
+        if(mode==Spot||mode==Replace){pick=id;return true;}
+        if(mode!=Pick)first=id;                                    // the short list starts with the member you chose
+        mode=Pick;pick=id;spot=best[id];return true;
+    }
+    bool select(int arg){
+        if(board<0)return false;
+        dirty=true;
+        if(arg==-1){clear();return true;}
+        if(arg==-2){                                               // the arrow: one step back
+            hush();lit=0;
+            if(mode==Link||mode==Move||mode==Replace||mode==Remove){open(who);return true;}
+            if(mode==Card&&back==Pick&&home<0){const int id=who;clear();return tapMember(id);}
+            clear();return true;
+        }
+        if(arg>=0&&arg<700)return arg/100==board&&!panel&&tapSpot(arg%100);
+        if(arg==705){const bool view=!stats;clear();stats=view;return true;}
+        if(arg==800){if(request)return false;request=1;return true;}
+        if(mode==Card&&home>0&&arg>=801&&arg<=803){
+            hush();lit=0;mode=arg==801?Move:arg==802?Replace:Remove;spot=arg==801?-1:home;pick=0;return true;
+        }
+        if(arg==804&&mode==Pick){back=Pick;const int id=pick;open(id);return true;}
+        if(arg>=900&&arg<950&&mode==Card&&arg-900<int(bonds.size())){
+            auto& b=bonds[size_t(arg-900)];
+            hush();lit=0;mode=Link;bond=b.link;plan=b.plan;cur=0;return true;
+        }
+        if(arg>=950&&arg<960&&mode==Link){                          // a member of the open link: place him next
+            for(auto& b:bonds)if(b.link==bond&&arg-950<int(b.mates.size()))
+                for(size_t k=0;k<plan.size();++k)if(plan[k].id==b.mates[size_t(arg-950)]&&at(plan[k].id)!=plan[k].spot){hush();cur=int(k);return true;}
+            return false;
         }
         return false;
     }
@@ -1700,25 +1747,25 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
     if(a=="kk.quick")return s->quick.tap(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     if(a=="kk.layout"){
         auto& c=s->community;
-        if(c.board<0||c.board>=7||c.step||c.drop>=0||arg<1||arg>7)return EDEN_DSMOD_FALSE;
+        if(c.board<0||c.board>=7||c.drop>=0||c.request||arg<1||arg>7)return EDEN_DSMOD_FALSE;
         c.layoutRequest=int(arg);c.dirty=true;return EDEN_DSMOD_TRUE;
     }
     if(a=="kk.undoSoul"){
         auto& c=s->community;
-        if(!c.undo||c.step||c.drop>=0)return EDEN_DSMOD_FALSE;
-        c.fieldRequest=3;return EDEN_DSMOD_TRUE;
+        if(c.after.empty()||c.drop>=0||c.request)return EDEN_DSMOD_FALSE;
+        c.request=3;return EDEN_DSMOD_TRUE;
     }
-    if(a.rfind("kk.drop.",0)==0){
+    if(a.rfind("kk.drop.",0)==0){   // only members on the board can be dragged: to another spot, or off (99)
         auto& c=s->community;int v=-1;
-        if(c.panel||c.board<0||c.board>=7||c.step||c.drop>=0||arg<1||arg>=360||
+        if(c.panel||c.board<0||c.board>=7||c.drop>=0||c.request||arg<=200||arg>=360||
            std::sscanf(a.c_str()+8,"%d",&v)!=1||v<0||v/100!=c.board||
-           (v%100==99?arg<=200:v%100<=0||v%100>=progress::boards[c.board].count))return EDEN_DSMOD_FALSE;
+           (v%100!=99&&(v%100<=0||v%100>=progress::boards[c.board].count)))return EDEN_DSMOD_FALSE;
         c.drop=v;c.dropId=int(arg);return EDEN_DSMOD_TRUE;
     }
-    if(a=="kk.previewSoul"){
-        auto& c=s->community;
-        if(c.board<0||arg<1||arg>=160||std::find(c.pool.begin(),c.pool.end(),int(arg))==c.pool.end())return EDEN_DSMOD_FALSE;
-        c.clear();c.preview=int(arg);c.slot=-2;c.details=true;return EDEN_DSMOD_TRUE;
+    if(a=="kk.previewSoul")return s->community.board>=0&&arg>0&&arg<160&&s->community.tapMember(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
+    if(a=="kk.bond"||a=="kk.mate"){
+        const int k=int(arg);
+        return k>=0&&k<50&&s->community.select((a=="kk.bond"?900:950)+k)?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     }
     if(a=="kk.soul")return s->community.select(int(arg))?EDEN_DSMOD_TRUE:EDEN_DSMOD_FALSE;
     if (a == "kk.sel") {

@@ -34,11 +34,198 @@ int LinkGroup(const Board& b,const Link& l,const int* grid){
             for(int pass=0;pass<6;++pass)for(int t=0;t<b.count;++t)if(joined&(1<<t))joined|=bits&b.slots[t].links;
             return joined==bits?bits:0;
         }
+constexpr const char* boardNames[]={"Z Warrior","Cooking","Training","Development","Gods","Adult","Adventure"};
+int Points(const Mem& m,U save,int id,int board){
+    float v=0;U e=Data(m,save,id);
+    if(!e||!m.Read(e+0x420+board*4,v)||!(v>=0&&v<=99900))return 0;
+    return int(v/100);
+}
+int RankOf(const Board& b,int level){int r=1;while(r<10&&level>=b.threshold[r-1])++r;return r;}
+// Level of a board with these members: their own points and every active link.
+template<class P> int Score(const Board& b,const int* grid,P points){
+    int pos[160]{},sum=0;
+    for(int t=0;t<b.count;++t)if(grid[t]){pos[grid[t]]=t+1;sum+=points(grid[t]);}
+    for(auto& l:links){
+        int n=0;
+        for(int who:l.ids)if(who){if(who>=160||!pos[who]){n=0;break;}++n;}
+        if(n&&LinkGroup(b,l,grid))sum+=n*l.value;
+    }
+    return sum;
+}
+int HomeBoard(const CommunityState& c,int id){
+    for(int i=0;i<7;++i)for(int t=0;t<boards[i].count;++t)if(c.ids[i][t]==id)return i;
+    return -1;
+}
+// The board after one step: a member already here changes places, anyone else takes the spot.
+void Apply(int* grid,int count,int id,int spot){
+    for(int t=0;t<count;++t)if(grid[t]==id){std::swap(grid[t],grid[spot]);return;}
+    grid[spot]=id;
+}
+// The step to do now: the chosen one first, but never put a new member on someone this link still has to move.
+int NextStep(const std::vector<CommunityState::Step>& plan,const int* grid,int want){
+    auto done=[&](size_t k){return grid[plan[k].spot]==plan[k].id;};
+    auto fits=[&](size_t k){
+        for(size_t j=0;j<plan.size();++j)if(j!=k&&!done(j)&&grid[plan[k].spot]==plan[j].id)return false;
+        return true;
+    };
+    if(want>=0&&want<int(plan.size())&&!done(size_t(want))&&fits(size_t(want)))return want;
+    for(int pass=0;pass<2;++pass)for(size_t k=0;k<plan.size();++k)if(!done(k)&&(pass||fits(k)))return int(k);
+    return -1;
+}
+// Where the members of a link should go so that it works, for the most points. Spots must touch each other
+// through the group itself. Members who already stand well stay where they are.
+void PlanBond(const CommunityState& c,int active,CommunityState::Bond& out){
+    const auto& b=boards[active];const auto& l=links[out.link];const int* grid=c.ids[active];
+    int n=0,who[6];
+    for(int id:l.ids)if(id)who[n++]=id;
+    const bool lead=std::find(who,who+n,b.leader)!=who+n;
+    auto points=[&](int id){return c.points[id];};
+    const int level=Score(b,grid,points);
+    std::vector<std::pair<int,unsigned>> sets;std::set<unsigned> seen;
+    std::function<void(unsigned,int)> grow=[&](unsigned bits,int have){
+        if(seen.size()>6000||!seen.insert(bits).second)return;
+        if(have==n){
+            int cost=0;
+            for(int t=0;t<b.count;++t)if(bits>>t&1){
+                if(!grid[t])continue;
+                if(std::find(who,who+n,grid[t])!=who+n)cost-=3;
+                else cost+=c.points[grid[t]]+2;
+            }
+            sets.push_back({cost,bits});return;
+        }
+        for(int t=0;t<b.count;++t)if(!(bits>>t&1)&&(t||lead)&&(unsigned(b.slots[t].links)&bits))grow(bits|1u<<t,have+1);
+    };
+    if(lead)grow(1u,1);
+    else for(int t=1;t<b.count;++t)grow(1u<<t,1);
+    std::sort(sets.begin(),sets.end());
+    if(sets.size()>24)sets.resize(24);
+    int best=-1000000;
+    for(auto& set:sets){
+        std::vector<int> need,open;
+        for(int t=0;t<b.count;++t)if(set.second>>t&1&&(!grid[t]||std::find(who,who+n,grid[t])==who+n))open.push_back(t);
+        for(int k=0;k<n;++k){
+            int t=0;while(t<b.count&&grid[t]!=who[k])++t;
+            if(t==b.count||!(set.second>>t&1))need.push_back(who[k]);
+        }
+        if(need.size()!=open.size()||need.empty())continue;
+        std::sort(need.begin(),need.end());
+        int tries=0;
+        do{
+            std::vector<CommunityState::Step> plan;
+            for(int pass=0;pass<3;++pass)for(size_t k=0;k<need.size();++k){    // moves, free members, other boards
+                const int home=HomeBoard(c,need[k]);
+                if(pass==(home==active?0:home<0?1:2))plan.push_back({need[k],open[k],home==active?-1:home});
+            }
+            int trial[32];std::copy_n(grid,b.count,trial);
+            for(auto& p:plan)Apply(trial,b.count,p.id,p.spot);
+            if(!LinkGroup(b,l,trial))continue;
+            const int delta=Score(b,trial,points)-level,value=delta*4-int(plan.size());
+            if(value>best){best=value;out.delta=delta;out.plan=plan;}
+        }while(std::next_permutation(need.begin(),need.end())&&++tries<120);
+    }
+}
+// Every link of the member whose page is open, the most useful first.
+void Bonds(Instance& s,const Mem& m){
+    auto& c=s.community;
+    if(c.board<0||(c.mode!=CommunityState::Card&&c.mode!=CommunityState::Link)){c.bondKey=0;return;}
+    U key=U(c.who)*31+1;
+    for(auto& row:c.ids)for(int id:row)key=key*1099511628211ull+U(id);
+    key=(key*1099511628211ull+c.pool.size())|1;
+    if(key==c.bondKey)return;
+    c.bondKey=key;c.bonds.clear();
+    const auto& b=boards[c.board];const int* grid=c.ids[c.board];
+    for(int i=0;i<int(std::size(links));++i){
+        const auto& l=links[i];
+        if(std::find(l.ids,l.ids+6,c.who)==l.ids+6)continue;
+        CommunityState::Bond o;o.link=i;
+        int locked=0,leads=-1;bool known=true;
+        for(int id:l.ids)if(id){
+            U e=id<160?Data(m,c.save,id):0;
+            const int home=HomeBoard(c,id);
+            int mark=3;                                            // 0 joined, 1 free, 2 has to move, 3 not earned, 10+ on that board
+            if(!e||!Badge(id))known=false;
+            else if(m.D(e+4)!=2)++locked;
+            else if(home==c.board)mark=0;
+            else if(home>=0){mark=10+home;if(boards[home].leader==id)leads=home;}
+            else if(std::find(c.pool.begin(),c.pool.end(),id)!=c.pool.end())mark=1;
+            else ++locked;                                         // a leader whose board is still closed
+            o.mates.push_back(id);o.marks.push_back(mark);
+        }
+        if(!known)continue;
+        if(LinkGroup(b,l,grid)){o.state=1;o.foot="Active";}
+        else if(locked){o.state=4;o.foot=to_string(locked)+" not earned yet";}
+        else if(leads>=0){o.state=4;o.foot=string("Leads ")+boardNames[leads];}
+        else{
+            PlanBond(c,c.board,o);
+            if(o.plan.empty()){o.state=4;o.foot="Not possible here";}
+            else{
+                int moves=0,away=0;o.net=o.delta;
+                for(auto& p:o.plan){
+                    if(p.board>=0){                                // what his own board would lose counts for the order
+                        ++away;
+                        auto there=[&](int id){return Points(m,c.save,id,p.board);};
+                        int gone[32];std::copy_n(c.ids[p.board],32,gone);
+                        const int full=Score(boards[p.board],gone,there);
+                        for(int& n:gone)if(n==p.id)n=0;
+                        o.net-=full-Score(boards[p.board],gone,there);
+                    }
+                    else if(c.at(p.id)>=0){++moves;for(size_t k=0;k<o.mates.size();++k)if(o.mates[k]==p.id)o.marks[k]=2;}
+                }
+                o.state=o.net>0?0:2;
+                const int steps=int(o.plan.size());
+                if(away==1&&steps==1)o.foot=string("On ")+boardNames[o.plan[0].board];
+                else if(moves==1&&steps==1)o.foot="Move @"+to_string(o.plan[0].id)+"@";
+                else if(!moves&&!away)o.foot=steps==1?"Free":steps==2?"Both free":"All free";
+                else o.foot=to_string(steps)+" steps";
+                o.foot+=string("   ")+(o.delta>0?"+":"")+to_string(o.delta)+(std::abs(o.delta)==1?" pt":" pts");
+            }
+        }
+        c.bonds.push_back(std::move(o));
+    }
+    std::stable_sort(c.bonds.begin(),c.bonds.end(),[](auto& a,auto& b){return a.state!=b.state?a.state<b.state:a.net>b.net;});
+}
+// The board can change under an open page (the game's own menu, a loaded save): drop what no longer fits.
+void Settle(Instance& s){
+    auto& c=s.community;using S=CommunityState;
+    if(c.board<0)return;
+    auto free=[&](int id){return std::find(c.pool.begin(),c.pool.end(),id)!=c.pool.end();};
+    const int* grid=c.ids[c.board];
+    c.order=c.pool;
+    if(c.mode==S::Pick)if(auto p=std::find(c.order.begin(),c.order.end(),c.first);p!=c.order.end())std::rotate(c.order.begin(),p,p+1);
+    if(c.mode==S::Pick&&(!free(c.pick)||c.spot<1))c.clear();
+    if(c.mode==S::Spot&&(c.spot<1||grid[c.spot]))c.clear();
+    if(c.mode==S::Card||c.mode==S::Move||c.mode==S::Replace||c.mode==S::Remove||c.mode==S::Link){
+        c.home=c.at(c.who);
+        if(c.home<0&&!((c.mode==S::Card||c.mode==S::Link)&&free(c.who)))c.clear();
+    }
+    if(c.mode==S::Replace)c.spot=c.home;
+    if(c.mode==S::Spot||c.mode==S::Replace){
+        const int t=c.spot;
+        std::stable_sort(c.order.begin(),c.order.end(),[&](int a,int b){return c.worth[a][t]>c.worth[b][t];});
+        if(!free(c.pick))c.pick=c.order.empty()?0:c.order[0];
+    }
+    if(c.mode==S::Move&&c.spot<1){
+        // Suggest the best other spot.
+        const auto& b=boards[c.board];auto points=[&](int id){return c.points[id];};
+        int best=-1000000;
+        for(int t=1;t<b.count;++t)if(t!=c.home){
+            int trial[32];std::copy_n(grid,b.count,trial);std::swap(trial[t],trial[c.home]);
+            const int v=Score(b,trial,points);
+            if(v>best){best=v;c.spot=t;}
+        }
+    }
+    if(c.mode==S::Link){
+        // Members who went back to the roster, or were taken from another board, keep their place in the plan.
+        for(auto& p:c.plan){const int home=HomeBoard(c,p.id);p.board=home==c.board?-1:home;}
+        if(!c.plan.empty())c.cur=NextStep(c.plan,grid,c.cur);
+    }
+}
 void ReadBoards(Instance& s,const Mem& m,U save,int active){
     auto& c=s.community;
     U w=BoardWidget(s,m),mgr=w?m.P(w+0x5f8):0;
     if(c.save!=save||c.board!=active){
-        c.clear();c.undo=0;c.save=save;c.board=active;c.step=0;
+        if(c.save!=save){c.before.clear();c.after.clear();}
+        c.clear();c.save=save;c.board=active;c.count=active<0?0:boards[active].count;c.bonds.clear();c.bondKey=0;
     }
     c.widget=w;
     c.serial.clear();
@@ -70,9 +257,6 @@ void ReadBoards(Instance& s,const Mem& m,U save,int active){
     }
     auto page=m.h->get_text?m.h->get_text(m.h->userdata,"__page"):nullptr;
     if(active<0||!page||std::strcmp(page,"community")){c.pool.clear();return;}
-    if(c.slot>=0&&c.person!=c.ids[active][c.slot]){
-        c.person=c.ids[active][c.slot];c.preview=c.link=0;c.choosing=false;
-    }
     c.pool.clear();
     for(const auto& e:emblems){
         int id=e.serial;
@@ -109,285 +293,145 @@ void ReadBoards(Instance& s,const Mem& m,U save,int active){
     for(int who:c.pool){
         potential[who]=-100000;
         for(int t=1;t<b.count;++t){
-            if(c.slot>0&&c.slot<b.count&&!grid[c.slot]&&t!=c.slot)continue;
-            int score=c.points[who]+gain[who][t]-loss[t]-c.points[grid[t]];
+            const int score=c.worth[who][t]=c.points[who]+gain[who][t]-loss[t]-c.points[grid[t]];
             if(score>potential[who]||(score==potential[who]&&!grid[t]&&grid[c.best[who]])){
                 potential[who]=score;c.best[who]=t;
             }
         }
     }
     std::stable_sort(c.pool.begin(),c.pool.end(),[&](int a,int b){return potential[a]!=potential[b]?potential[a]>potential[b]:c.points[a]>c.points[b];});
-    if(c.preview && std::find(c.pool.begin(),c.pool.end(),c.preview)==c.pool.end())c.preview=0;
+    Settle(s);
+    Bonds(s,m);
 }
 #include "kk_field_board.inc"
 #include "kk_touchspots.inc"
+// Gives a member a spot. He may come from the roster, from another spot or from another board.
+bool Seat(Instance& s,const Mem& m,int id,int spot,string& why){
+    auto& c=s.community;
+    const int home=HomeBoard(c,id);
+    std::vector<CommunityState::Grid> want(1);
+    want[0].board=c.board;std::copy_n(c.ids[c.board],32,want[0].grid);
+    if(home>=0&&home!=c.board){
+        CommunityState::Grid old;old.board=home;std::copy_n(c.ids[home],32,old.grid);
+        for(int& n:old.grid)if(n==id)n=0;
+        want.push_back(old);
+    }
+    Apply(want[0].grid,c.count,id,spot);
+    return BoardEdit(s,m,want,why);
+}
 void CommunityPad(Instance& s,const Mem& m){
-    auto h=m.h;auto& c=s.community;
-    bool field=!BoardWidget(s,m)&&!c.widget&&FieldReady(m,c.save);
-    PubI(h,"cm.field",field);
+    auto h=m.h;auto& c=s.community;using S=CommunityState;
+    const bool field=!BoardWidget(s,m)&&!c.widget&&FieldReady(m,c.save);
+    if(field!=c.ready){c.ready=field;c.dirty=true;}
     auto page=h->get_text?h->get_text(h->userdata,"__page"):nullptr;
-    bool here=page&&!std::strcmp(page,"community")&&c.board>=0&&c.board<7&&I(h,"@flag:communityView")==c.board;
-    auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-c.lastEdit).count();
-    if(c.undo&&elapsed>=5000){c.undo=0;c.dirty=true;if(!c.panel)c.note.clear();}
-    if(c.glow>0){
-        int next=std::max(0,120-int(elapsed*120/2000));
-        if(next/10!=c.glow/10||!next)c.dirty=true;
-        c.glow=next;
+    const bool here=page&&!std::strcmp(page,"community")&&c.board>=0&&c.board<7&&I(h,"@flag:communityView")==c.board;
+    // A member of the board under the finger: the nearest spot counts.
+    const int cursor=here&&c.drop<0?std::max(0,int(I(h,"@flag:cm.cursor"))):0;
+    const int payload=cursor>>18,x=((cursor>>9)&511)*4+2,y=(cursor&511)*4+2;
+    int hover=-1;double near=1e9;
+    if(payload>200&&payload<360)for(int t=1;t<c.count;++t){
+        auto p=touchSpots[c.board][t];const double d=std::hypot(x-p[0],y-p[1]);
+        if(std::max(std::abs(x-p[0]),std::abs(y-p[1]))<=p[2]/2&&d<near){near=d;hover=t;}
     }
-    int cursor=here?std::max(0,int(I(h,"@flag:cm.cursor"))):0;
-    if(c.drop>=0)cursor=0;
-    int payload=cursor>>18,hover=-1;
-    int x=((cursor>>9)&511)*4+2,y=(cursor&511)*4+2;
-    if(here&&payload>0&&payload<360&&payload%200>0&&payload%200<160&&Badge(payload%200)){
-        for(int t=1;t<boards[c.board].count;++t){
-            auto p=touchSpots[c.board][t];
-            if(std::abs(x-p[0])<37&&std::abs(y-p[1])<37)hover=t;
-        }
+    if(hover!=c.hover||payload!=c.dragged){
+        if(payload>200&&!c.dragged&&!c.panel)c.clear();
+        c.hover=hover;c.dragged=payload;c.dirty=true;
     }
-    if(hover!=c.hover||payload!=c.dragged){c.hover=hover;c.dragged=payload;c.dirty=true;}
-    int op=std::exchange(c.layoutRequest,0);
-    if(!here&&c.panel)c.clear();
+    const int op=std::exchange(c.layoutRequest,0);
+    if(!here&&(c.panel||c.mode!=S::Idle||c.stats||!c.note.empty()||!c.noteKey.empty()))c.clear();
+    string why;
+    auto gained=[&](const int* old){                                // the spots of every link this change made
+        int bits=0;
+        for(auto& l:links){const int z=LinkGroup(boards[c.board],l,c.ids[c.board]);if(z&&!LinkGroup(boards[c.board],l,old))bits|=z;}
+        return bits;
+    };
+    auto done=[&](const string& text){
+        c.lit=c.before.empty()?0:gained(c.before[0].grid);
+        c.hush();
+        if(c.rose)c.noteKey=Msg(1090,46,26,'l',"4A2A12","-",string(boards[c.board].bonus[c.rose-1])+"|     Rank up! This is now rank "+to_string(c.rose)+".");
+        else c.note=text;
+        c.dirty=true;
+    };
     if(here&&op){
-        int i=c.board;const auto& b=boards[i];
+        const int i=c.board;const auto& b=boards[i];
+        c.hush();
         if(op==1){c.clear();c.panel=1;return;}
         if(op==7){c.clear();return;}
-        if(!field||!c.panel||c.ids[i][0]!=b.leader){c.clear();c.note="Return to the field";return;}
+        if(!field||!c.panel||c.ids[i][0]!=b.leader){c.clear();c.say("Return to the field to change the board",true);return;}
         if(op==2||op==3){
             if(c.panel!=1)return;
-            for(int j=0;j<b.count;++j)if(unsigned(c.ids[i][j])!=m.D(c.save+0x95628+(i+1)*0x204+j*4)){
-                c.note="Board changed";return;
-            }
+            for(int j=0;j<b.count;++j)if(unsigned(c.ids[i][j])!=m.D(c.save+0x95628+(i+1)*0x204+j*4)){c.say("The board changed. Try again",true);return;}
             std::copy_n(c.ids[i],b.count,c.layouts[i][op-2].grid);
-            c.note=op==2?"Set A saved":"Set B saved";return;
+            c.say(op==2?"Set A saved":"Set B saved");return;
         }
         if(op==4||op==5){
             if(!c.layouts[i][op-4].grid[0])return;
             std::copy_n(c.ids[i],b.count,c.baseline.grid);
-            c.bank=op-4;c.panel=2;c.note.clear();return;
+            c.bank=op-4;c.panel=2;return;
         }
         if(op==6&&c.panel==2){
-            c.slot=1;c.person=c.ids[i][1];
-            auto status=FieldEdit(s,m,4);
-            c.panel=0;c.bank=-1;c.note=status;c.dirty=true;return;
+            std::vector<S::Grid> want(1);want[0].board=i;std::copy_n(c.layouts[i][c.bank].grid,32,want[0].grid);
+            const bool same=std::equal(c.ids[i],c.ids[i]+b.count,c.baseline.grid);
+            const bool ok=same&&BoardEdit(s,m,want,why);
+            c.clear();
+            if(ok)done("Layout loaded. Undo takes it back.");
+            else c.say(same?why:"The board changed. Try again",true);
+            return;
         }
     }
-    int request=std::exchange(c.fieldRequest,0),target=std::exchange(c.drop,-1),raw=std::exchange(c.dropId,0);
+    const int request=std::exchange(c.request,0),target=std::exchange(c.drop,-1),raw=std::exchange(c.dropId,0);
     if(!here||(!request&&target<0))return;
-    c.clear();
-    if(!field){c.note="Return to the field to edit";return;}
-    if(request==3&&c.undo&&c.undoBoard==c.board){
-        c.slot=c.undoSlot;c.person=c.ids[c.board][c.slot];c.note=FieldEdit(s,m,3);
-    }else if(target>=0&&target/100==c.board){
-        int j=target%100,from=-1,id=raw;
-        if(raw>200){
-            id-=200;
-            for(int t=1;t<boards[c.board].count;++t)if(c.ids[c.board][t]==id)from=t;
-            if(from<1||from==j)return;
-        }
-        c.slot=j==99?from:j;
-        if(c.slot<=0||c.slot>=boards[c.board].count)return;
-        c.person=c.ids[c.board][c.slot];c.preview=j==99?0:id;
-        c.note=FieldEdit(s,m,j==99?1:2,from);c.preview=0;
+    c.dirty=true;
+    if(request==3){
+        if(c.after.empty())return;
+        auto want=c.before;const bool pair=want.size()>1;
+        for(auto& g:c.after)if(!std::equal(g.grid,g.grid+boards[g.board].count,c.ids[g.board])){c.after.clear();c.before.clear();return;}
+        c.clear();
+        if(BoardEdit(s,m,want,why)){c.before.clear();c.after.clear();c.rose=0;c.say(pair?"Taken back on both boards.":"Taken back.");}
+        else c.say(why,true);
+        return;
+    }
+    auto name=[&](int id,const char* tail){auto e=Badge(id);return e?Msg(1090,46,26,'l',"4A2A12","-",string(e->name)+"|"+tail):string();};
+    auto told=[&](int id,const char* tail){done("");if(c.noteKey.empty())c.noteKey=name(id,tail);};
+    if(target>=0){
+        const int j=target%100,id=raw-200,from=c.at(id);
+        c.clear();
+        if(target/100!=c.board||from<1||from==j)return;
+        if(j==99){
+            std::vector<S::Grid> want(1);want[0].board=c.board;std::copy_n(c.ids[c.board],32,want[0].grid);want[0].grid[from]=0;
+            if(BoardEdit(s,m,want,why))told(id," removed. Undo stays until your next change.");else c.say(why,true);
+        }else if(Seat(s,m,id,j,why))told(id," moved. Undo stays until your next change.");
+        else c.say(why,true);
+        return;
+    }
+    // The yellow button.
+    const int mode=c.mode;
+    if(mode==S::Spot||mode==S::Pick||mode==S::Replace){
+        const int id=c.pick,spot=c.spot;
+        if(id<1||spot<1)return;
+        if(!Seat(s,m,id,spot,why)){c.say(why,true);return;}
+        c.clear();told(id," placed. Undo stays until your next change.");
+    }else if(mode==S::Move){
+        const int id=c.who,spot=c.spot;
+        if(c.home<1||spot<1)return;
+        if(!Seat(s,m,id,spot,why)){c.say(why,true);return;}
+        c.clear();told(id," moved. Undo stays until your next change.");
+    }else if(mode==S::Remove){
+        const int id=c.who,home=c.home;
+        if(home<1)return;
+        std::vector<S::Grid> want(1);want[0].board=c.board;std::copy_n(c.ids[c.board],32,want[0].grid);want[0].grid[home]=0;
+        if(!BoardEdit(s,m,want,why)){c.say(why,true);return;}
+        c.clear();told(id," removed. Undo stays until your next change.");
+    }else if(mode==S::Link&&c.cur>=0&&c.cur<int(c.plan.size())){
+        const auto step=c.plan[size_t(c.cur)];const int link=c.bond;
+        if(!Seat(s,m,step.id,step.spot,why)){c.say(why,true);return;}
+        const int bits=LinkGroup(boards[c.board],links[link],c.ids[c.board]);
+        if(bits){const int id=c.who;c.open(id);done("The link is active.");c.lit=bits;}
+        else{told(step.id," is in place. The link needs one more step.");if(c.plan.size()>2&&!c.rose)c.noteKey=name(step.id," is in place. The link is not complete yet.");}
     }
 }
 string Portrait(int id,int size){
     auto e=Badge(id);
     return e?"module:kk:badge:"+to_string(id)+":"+to_string(size):"";
 }
-string Detail(Instance& s,const Mem& m,int active,string key){
-    auto& c=s.community;
-    auto set=[&](string name,int v){s.progressInts["cm."+name]=v;};
-    auto put=[&](string name,string v){s.progressText["cm."+name]=v;};
-    auto title=[&](string name,string v,int w,int ht,int px,const char* col="FFF4D6"){
-        put(name,Text(w,ht,px,'c',col,"-",v));
-    };
-    put("moving",c.dragged>200?Portrait(c.dragged-200,146):"");
-    set("layouts",active>=0?c.panel:0);
-    set("previewing",0);set("emptyPick",active>=0&&c.slot>0&&!c.person);
-    bool open=active>=0&&c.details&&(c.person||c.preview);
-    set("detail",open);set("chooser",active>=0&&!open&&!c.stats&&!c.panel);
-    set("stats",active>=0&&c.stats);set("undo",c.undo>0&&!c.panel);
-    set("poolSize",int(c.pool.size()));set("none",c.pool.empty()&&!open&&!c.stats&&!c.panel&&active>=0);
-    bool up=active>=0&&c.rankUp>0&&c.glow>0&&!c.dragged&&!c.panel;
-    set("rankUp",up);
-    if(up){
-        title("upTitle","Rank up!   "+to_string(c.rankUp),390,48,34,"FFE15D");
-        put("upBonus",Msg(390,51,28,'c',"FFFFFF","-",boards[active].bonus[c.rankUp-1]));
-    }
-    if(active<0)return key+":0:0:0";
-    auto& b=boards[active];
-    for(int t=1;t<b.count;++t){
-        int id=c.ids[active][t];
-        set("carry"+to_string(t),id?200+id:0);
-        put("socket"+to_string(t),Portrait(id,72));
-    }
-    int rank=1,lv=c.level[active];while(rank<10&&lv>=b.threshold[rank-1])++rank;
-    string status=rank<10?to_string(b.threshold[rank-1]-lv)+" points to rank "+to_string(rank+1):"All bonuses active";
-    title("notice",c.note.empty()?status:c.note,531,64,28,"FFDA57");
-    // Every fighter would lower the score: say so instead of listing them as best.
-    const bool better=!c.pool.empty()&&c.potential[c.pool[0]]>0;
-    title("bestTitle",better||c.pool.empty()?"Best placements":"Already the best",228,49,26,better||c.pool.empty()?"FFDA57":"A5F564");
-    {
-        for(int k=0;k<int(c.pool.size());++k){
-            string n=to_string(k);int ix=k;
-            int who=ix<int(c.pool.size())?c.pool[ix]:0;
-            set("has"+n,who>0);set("id"+n,who);
-            auto e=Badge(who);
-            put("pic"+n,Portrait(who,94));
-            put("name"+n,e?Msg(211,42,28,'c',"FFF4D6","-",e->name):"");
-            int score=c.potential[who];
-            int projected=1;
-            while(projected<10&&lv+score>=b.threshold[projected-1])++projected;
-            string delta=string(score>0?"+":"")+to_string(score);
-            title("value"+n,delta+(projected!=rank?" / Rank "+to_string(projected):std::abs(score)==1?" pt":" pts"),171,55,24,projected>rank?"FFE12A":score>0?"D6FF9E":"FFE9C0");
-        }
-    }
-    if(c.panel){
-        auto current=c.ids[active];
-        for(int k=0;k<2;++k){
-            auto grid=c.layouts[active][k].grid;
-            bool stored=grid[0]==b.leader;
-            bool same=stored&&std::equal(grid,grid+b.count,current);
-            set("stored"+to_string(k),stored&&!same);
-            title("bank"+to_string(k),string(k?"Set B":"Set A")+(same?"    /    Current":stored?"    /    Saved":"    /    Empty"),378,62,32,"FFDA57");
-        }
-        if(c.panel==1)return key+":0:0:0";
-        auto grid=c.layouts[active][c.bank].grid;
-        int changed=0,delta=0,added=0,removed=0,mask=0,lost=0,n=0;
-        string issue;int unavailable=0;
-        string shown="module:kk:board:"+to_string(active);
-        for(int t=0;t<b.count;++t){
-            int who=grid[t];
-            shown+=":"+to_string(who);
-            if(who!=current[t]){changed|=1<<t;++n;delta+=c.points[who]-c.points[current[t]];}
-            if(who&&std::find(current,current+b.count,who)==current+b.count&&
-                std::find(c.pool.begin(),c.pool.end(),who)==c.pool.end()){
-                unavailable=who;
-                issue=" unavailable";
-                static constexpr const char* boardNames[]={"Z Warrior","Cooking","Training","Development","Gods","Adult","Adventure"};
-                for(int i=0;i<7;++i)if(i!=active&&std::find(c.ids[i],c.ids[i]+boards[i].count,who)!=c.ids[i]+boards[i].count)issue=string(" on ")+boardNames[i];
-            }
-        }
-        for(auto& l:links){
-            int old=LinkGroup(b,l,current),now=LinkGroup(b,l,grid);
-            if(!old&&now){mask|=now;++added;}
-            if(old&&!now){lost|=old;++removed;}
-            for(int id:l.ids)if(id)delta+=((now!=0)-(old!=0))*l.value;
-        }
-        int next=1;while(next<10&&lv+delta>=b.threshold[next-1])++next;
-        if(!std::equal(current,current+b.count,c.baseline.grid)){issue="Board changed";unavailable=0;}
-        if(!FieldReady(m,c.save)){issue="Return to the field";unavailable=0;}
-        set("restorable",issue.empty()&&n>0);
-        title("review",c.bank?"Restore Set B?":"Restore Set A?",378,62,35,"FFDA57");
-        title("changes",n==1?"1 change":to_string(n)+" changes",378,60,30);
-        title("links",to_string(added)+(added==1?" link gained":" links gained")+"   /   "+to_string(removed)+" lost",378,60,28,removed?"FF966F":"AEFF69");
-        title("result","Rank "+to_string(rank)+(rank==next?" unchanged":" > "+to_string(next)),378,60,33,"FFDA57");
-        if(unavailable&&Badge(unavailable))put("level",Msg(378,60,29,'c',"FF9979","-",string(Badge(unavailable)->name)+"|"+issue));
-        else title("level",issue.empty()?"Lv. "+to_string(lv)+" > "+to_string(lv+delta):issue,378,60,30,issue.empty()?"FFFFFF":"FF9979");
-        return shown+":0:"+to_string(mask)+":1:"+to_string(lost)+":0:0:"+to_string(changed);
-    }
-    if(!open&&!c.stats&&c.slot>0&&!c.person&&!c.dragged&&!c.pool.empty()){
-        title("notice","Best here   "+string(c.potential[c.pool[0]]>0?"+":"")+to_string(c.potential[c.pool[0]])+" pts",531,64,30,"A5FF74");
-        return key+":"+to_string(c.slot+1)+":0:0:0:0:1";
-    }
-    bool hovering=c.hover>0&&c.hover<b.count&&c.dragged>0&&c.dragged%200<160;
-    if(!hovering&&c.dragged>0&&c.dragged<160&&c.best[c.dragged]>0&&c.best[c.dragged]<b.count){
-        int t=c.best[c.dragged];
-        title("notice","Best spot   /   Lv. "+to_string(lv+c.potential[c.dragged]),531,64,28,"FFDA57");
-        // Highlight every socket that completes a link for this emblem.
-        int compatible=0,trial[32];std::copy_n(c.ids[active],b.count,trial);
-        for(int j=1;j<b.count;++j){
-            trial[j]=c.dragged;
-            for(auto& l:links)if(LinkGroup(b,l,trial)&(1<<j)){compatible|=1<<j;break;}
-            trial[j]=c.ids[active][j];
-        }
-        return key+":"+to_string(t+1)+":0:0:0:0:1:0:"+to_string(compatible);
-    }
-    if(!open&&!c.glow&&!hovering)return key+":0:0:0";
-    int j=hovering?c.hover:std::max(c.slot,0);
-    int id=hovering?c.dragged%200:c.preview?c.preview:c.person;
-    int simulated[32];std::copy_n(c.ids[active],b.count,simulated);
-    int source=-1;
-    if(hovering&&c.dragged>200)for(int t=1;t<b.count;++t)if(simulated[t]==id){source=t;simulated[t]=simulated[j];}
-    for(int t=1;t<b.count;++t)if(hovering&&(t==source||t==j))put("socket"+to_string(t),"");
-    if(hovering)simulated[j]=id;
-    if(hovering){
-        int lost=0,gain=0,delta=0,bonus=0;
-        const Link *plus=nullptr,*minus=nullptr;int wins=0,losses=0;
-        for(int t=0;t<b.count;++t){
-            int old=c.ids[active][t],now=simulated[t];
-            if(old!=now)delta+=c.points[now]-c.points[old];
-        }
-        int emblemDelta=delta;
-        for(auto& l:links){
-            int old=LinkGroup(b,l,c.ids[active]),now=LinkGroup(b,l,simulated);
-            if(old&&!now){lost|=old;minus=&l;++losses;}
-            if(!old&&now){gain|=now;plus=&l;++wins;}
-            if(now&(1<<j)){bonus+=l.value;gain|=now;}
-            for(int n:l.ids)if(n)delta+=((now!=0)-(old!=0))*l.value;
-        }
-        int next=1;while(next<10&&lv+delta>=b.threshold[next-1])++next;
-        bool guard=next!=rank&&!FieldReady(m,c.save);
-        string mode=source>0?(c.ids[active][j]?"Swap":"Move"):c.ids[active][j]?"Replace":"Place";
-        string hint=guard?"Use game board":mode+"   "+(delta>0?"+":"")+to_string(delta)+(std::abs(delta)==1?" pt":" pts");
-        title("notice",hint+"   /   Rank "+to_string(rank)+(rank==next?"":" > "+to_string(next)),531,64,28,guard||delta<0?"FFAD68":"AEFF69");
-        set("previewing",!open&&!c.stats);
-        auto sign=[](int v){return string(v>0?"+":"")+to_string(v);};
-        title("project","Emblem "+sign(emblemDelta)+"   /   Links "+sign(delta-emblemDelta),390,48,27,delta<0?"FF9172":"AEFF69");
-        auto change=minus?minus:plus;
-        if(wins+losses>1)title("impact",to_string(wins)+" links gained  /  "+to_string(losses)+" lost",390,51,26,losses?"FF9172":"AEFF69");
-        else if(change)put("impact",Msg(390,51,27,'c',minus?"FF9172":"AEFF69","-",string(change->name)+"|  "+(minus?"-":"+")+to_string(change->value)+" each"));
-        else title("impact","No link changes",390,51,26);
-        key="module:kk:board:"+to_string(active);
-        for(int t=0;t<b.count;++t)key+=":"+to_string(simulated[t]);
-        return key+":"+to_string(j+1)+":"+to_string(gain)+":"+to_string(guard?5:1)+":"+to_string(lost)+":"+to_string(source+1)+":1";
-    }
-    const auto* badge=Badge(id);
-    put("face",Portrait(id,110));
-    if(badge)put("title",Msg(378,56,37,'c',"FFDA57","-",badge->name));
-    else title("title","Empty socket",378,56,35,"FFDA57");
-    std::vector<const Link*> options;
-    if(id)for(auto& l:links)for(int n:l.ids)if(n==id){options.push_back(&l);break;}
-    if((hovering||c.glow>0)&&id){
-        for(size_t index=0;index<options.size();++index){
-            int bits=0,joined=1<<j;bool ok=true;
-            for(int who:options[index]->ids)if(who){
-                int t=0;while(t<boards[active].count&&simulated[t]!=who)++t;
-                if(t==boards[active].count){ok=false;break;}bits|=1<<t;
-            }
-            if(!ok)continue;
-            for(int z=0;z<6;++z)for(int t=0;t<boards[active].count;++t)
-                if(joined&(1<<t))joined|=boards[active].slots[t].links&bits;
-            if(joined==bits){c.link=int(index);break;}
-        }
-    }
-    c.link=Wrap(c.link,int(options.size()));
-    int mask=0,count=0,found=0;
-    auto link=options.empty()?nullptr:options[c.link];
-    set("many",options.size()>1);set("hasLink",link!=nullptr);
-    string names;
-    if(link){
-        put("link",Msg(376,52,29,'c',"FFF4D6","-",link->name));
-        for(int n:link->ids)if(n){
-            ++count;
-            for(int t=0;t<boards[active].count;++t)if(simulated[t]==n){
-                mask|=1<<t;++found;break;
-            }
-            if(n!=id && Badge(n))names+=":"+to_string(n);
-        }
-    }else title("link",id?"No team bonuses":"Choose a Soul Emblem",376,52,28);
-    int joined=1<<j;
-    for(int k=0;k<count;++k)for(int t=0;t<boards[active].count;++t)
-        if(joined&(1<<t))joined|=boards[active].slots[t].links&mask;
-    bool connected=!c.preview&&link && count==found && joined==mask;
-    title("bonus",link?string(connected?(c.preview?"Would link":"Active"):"Unlinked")+"   +"+to_string(link->value)+" each":"",375,48,27,connected?"A5F564":"FFCA77");
-    title("number",link?to_string(c.link+1)+" / "+to_string(options.size()):"",120,62,26);
-    if(!id){
-        title("bonus",to_string(c.pool.size())+" available",375,48,27,"FFDA57");
-        for(int t=0;t<std::min(3,int(c.pool.size()));++t)names+=":"+to_string(c.pool[t]);
-    }
-    put("partners",names.empty()?"":"module:kk:partners"+names);
-    if(connected&&(hovering||c.glow))title("notice",string(hovering?"Team bonus":"Linked")+"   +"+to_string(link->value)+" each   /   Rank "+to_string(rank),531,64,26,"A5F564");
-    int snap=c.glow>=110?3:c.glow>=100?2:c.glow>=90?1:0;
-    return key+":"+to_string(j+1)+":"+to_string(mask)+":"+to_string(connected?1+(c.glow>0?std::abs((c.glow/10)%6-3):0):0)+":0:0:"+to_string(snap);
-}
+#include "kk_team.inc"

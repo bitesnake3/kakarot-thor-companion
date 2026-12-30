@@ -29,6 +29,7 @@ static constexpr Dependency successors[]={
 #include "kk_next.inc"
 };
 
+bool Fit(kk::Image& src,int size,bool portrait);
 #include "kk_community.inc"
 
 string Name(const Mem& m,U pair){
@@ -227,33 +228,18 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     }
     ReadBoards(s,m,save,active);
     PubI(h,"kk.board",active);
-    if(active<0)Detail(s,m,active,"");
+    Community(s,m,active);
     if(active>=0){
         const auto& b=boards[active];
-        auto& community=s.community;
-        int lv=community.level[active],rank=1;
-        while(rank<10 && lv>=b.threshold[rank-1])++rank;
-        string key="module:kk:board:"+to_string(active);
-        int filled=0;
-        for(int j=0;j<b.count;++j){
-            unsigned serial=community.ids[active][j];
-            if(serial>255)serial=0;
-            key+=":"+to_string(j==community.slot&&community.preview?unsigned(community.preview):serial);
-            filled+=serial!=0;
-        }
-        PubT(h,"kk.layout",Detail(s,m,active,key));
-        PubT(h,"cm.head",Text(400,56,37,'l',"471A07","-","Rank "+to_string(rank)));
-        PubT(h,"cm.lead",Text(300,56,32,'r',"471A07","-","Level "+to_string(lv)));
-        label("rank","Rank "+to_string(rank)+"     Lv. "+to_string(lv),404,41,"FFDA57");
-        label("points",rank==10?"Maximum rank":to_string(b.threshold[rank-1]-lv)+" points to rank "+to_string(rank+1),404,30);
-        label("members",to_string(filled)+" / "+to_string(b.count)+"   Soul Emblems",650,32);
+        const int lv=s.community.level[active],rank=RankOf(b,lv);
+        label("points",rank==10?"Maximum rank":to_string(b.threshold[rank-1]-lv)+" points to rank "+to_string(rank+1),316,27);
         int r=flag("@flag:bonusPick");
         if(!r || r>10)r=rank;
         PubI(h,"kk.bonusRank",r);
-        label("tier","Rank "+to_string(r)+(r<=rank?"   /   Active":"   /   Locked"),410,32,r<=rank?"B5F46B":"FFDA57");
-        message("bonus",b.bonus[r-1],411,33);
-        label("target",r>1?"Required level   "+to_string(b.threshold[r-2]):"Base bonus",408,29);
-    }else for(auto key:{"layout","rank","points","members","tier","bonus","target"})PubT(h,string("kk.")+key,"");
+        label("tier","Rank "+to_string(r)+(r<=rank?"     Active":"     Locked"),316,31,r<=rank?"B5F46B":"FFDA57");
+        message("bonus",b.bonus[r-1],316,30);
+        label("target",r>1?"From level "+to_string(b.threshold[r-2]):"From the start",316,28);
+    }else for(auto key:{"layout","points","tier","bonus","target"})PubT(h,string("kk.")+key,"");
 
     int states[25]={},rawPick=s.touch.pick,pickTree=rawPick%10000,page=pickTree/100,count=0;
     const Node* chosen=nullptr;
@@ -394,25 +380,7 @@ bool Draw(kk::Library& lib,const string& key,kk::Image& img){
         auto e=Badge(id);
         return e&&lib.Load(string("kk:x:Ev_")+e->face+"_00_00",img)&&Fit(img,size,true);
     }
-    if(key.rfind("kk:partners:",0)==0){
-        img={378,148,std::vector<uint8_t>(378*148*4)};
-        int ids[5]={};
-        int count=std::sscanf(key.c_str(),"kk:partners:%d:%d:%d:%d:%d",ids,ids+1,ids+2,ids+3,ids+4);
-        if(count<1)return false;
-        auto paste=[&](kk::Image& a,int x,int y){
-            if(x<0||y<0||x+a.w>img.w||y+a.h>img.h)return;
-            for(int r=0;r<a.h;++r)std::copy_n(&a.rgba[4*r*a.w],4*a.w,&img.rgba[4*((y+r)*378+x)]);
-        };
-        int width=378/count;
-        for(int i=0;i<count;++i){
-            auto e=Badge(ids[i]);if(!e)continue;
-            kk::Image face,caption;
-            int size=std::min(94,width-4);
-            if(Draw(lib,Portrait(ids[i],size).substr(7),face))paste(face,i*width+(width-size)/2,96-size);
-            if(lib.Load(Msg(width-3,45,25,'c',"FFF4D6","-",e->name).substr(7),caption))paste(caption,i*width,98);
-        }
-        return true;
-    }
+    for(auto k:{"kk:team:","kk:spot:","kk:member:","kk:mate:","kk:bond:","kk:duo:","kk:said:"})if(key.rfind(k,0)==0)return TeamDraw(lib,key,img);
     if(key.rfind("kk:logo:",0)==0 && key.size()==9 && key[8]>='0' && key[8]<='6'){
         int cell=key[8]-'0';
         return lib.Load("kk:x:Icon_Group00:@"+to_string(cell%5*200)+","+to_string(cell/5*200)+",200,200",img)&&Fit(img,98,false);
@@ -477,100 +445,6 @@ bool Draw(kk::Library& lib,const string& key,kk::Image& img){
         }
         return true;
     }
-    if(key.rfind("kk:board:",0)!=0)return lib.Load(key,img);
-    const char* p=key.c_str()+9;
-    auto number=[&](){int n=0;while(*p>='0'&&*p<='9'&&n<100000000)n=n*10+*p++-'0';if(*p==':')++p;return n;};
-    int i=number();if(i>=7)return false;
-    auto& b=boards[i];
-    if(!lib.Load("kk:x:Bg_Commu0"+to_string(b.bg)+":@0,55,1080,810:=684,513",img)||img.w!=684||img.h!=513)return false;
-    int x[40],y[40],xmin=100,ymin=100,xmax=0,ymax=0;
-    for(int j=0;j<b.count;++j){
-        auto a=b.slots[j];xmin=std::min(xmin,a.x);xmax=std::max(xmax,a.x);ymin=std::min(ymin,a.y);ymax=std::max(ymax,a.y);
-    }
-    for(int j=0;j<b.count;++j){
-        x[j]=57+570*(b.slots[j].x-xmin)/std::max(1,xmax-xmin);
-        y[j]=57+399*(b.slots[j].y-ymin)/std::max(1,ymax-ymin);
-    }
-    // Spread crowded clusters without changing socket identities or links.
-    for(int pass=0;pass<24;++pass)for(int j=0;j<b.count;++j)for(int k=j+1;k<b.count;++k){
-        int dx=x[k]-x[j],dy=y[k]-y[j];
-        double dist=std::hypot(dx,dy);
-        if(dist<1||dist>=96)continue;
-        double offset=(96-dist)*.5/dist;
-        int u=int(std::round(dx*offset)),v=int(std::round(dy*offset));
-        x[j]=std::clamp(x[j]-u,57,626); y[j]=std::clamp(y[j]-v,57,455);
-        x[k]=std::clamp(x[k]+u,48,635); y[k]=std::clamp(y[k]+v,48,464);
-    }
-    auto disk=[&](int u,int v,int r,int col){
-        for(int a=-r;a<=r;++a)for(int d=-r;d<=r;++d)if(a*a+d*d<=r*r&&unsigned(u+a)<684&&unsigned(v+d)<513){
-            auto q=&img.rgba[4*((v+d)*684+u+a)];q[0]=col>>16;q[1]=col>>8;q[2]=col;q[3]=255;
-        }
-    };
-    for(int j=0;j<b.count;++j)for(int k=j+1;k<b.count;++k)if(b.slots[j].links&(1<<k))
-        for(int t=0;t<=400;++t)disk(x[j]+(x[k]-x[j])*t/400,y[j]+(y[k]-y[j])*t/400,3,0x542718);
-    int ids[40],radius[40];
-    for(int j=0;j<b.count;++j){
-        ids[j]=number();
-        radius[j]=ids[j]?(j?43:51):15;
-    }
-    int selected=number()-1,mask=number(),linked=number();
-    int lost=number(),other=number()-1,snap=number(),changed=number(),compatible=number();
-    for(int j=0;j<b.count;++j)for(int k=j+1;k<b.count;++k)
-        if((lost&(1<<j))&&(lost&(1<<k))&&(b.slots[j].links&(1<<k)))
-            for(int t=0;t<=360;t+=20)disk(x[j]+(x[k]-x[j])*t/360,y[j]+(y[k]-y[j])*t/360,5,0xff634c);
-    int accent=linked==5?0xffad46:linked>=4?0xeaffb2:linked>=2?0xb2ff6d:linked?0x74ef33:0x53e1ff;
-    for(int j=0;j<b.count;++j)for(int k=j+1;k<b.count;++k)
-        if((mask&(1<<k))&&(mask&(1<<j))&&(b.slots[j].links&(1<<k)))
-            for(int t=0;t<=360;t+=linked==5?20:1)disk(x[j]+(x[k]-x[j])*t/360,y[j]+(y[k]-y[j])*t/360,linked==5?5:linked?3+linked*2:5,accent);
-    // Preserve the layout while allowing neighbouring emblems to share space.
-    for(int j=0;j<b.count;++j)for(int k=j+1;k<b.count;++k){
-        int space=int(std::hypot(x[j]-x[k],y[j]-y[k]))-10;
-        if(radius[j]+radius[k]>space){
-            int left=space*radius[j]/(radius[j]+radius[k]);
-            radius[j]=std::max(8,left);radius[k]=std::max(8,space-left);
-        }
-    }
-    for(int j=0;j<b.count;++j){
-        int id=ids[j],r=radius[j];
-        if(compatible&(1<<j))disk(x[j],y[j],r+11,0x7dff4c);
-        if(changed&(1<<j))disk(x[j],y[j],r+10,0xffef39);
-        if(j==other||j==selected){
-            if(snap&&!id){
-                disk(x[j],y[j],40,0x57280d);
-                disk(x[j],y[j],36,0xffdd47);
-                disk(x[j],y[j],29,0x5b361a);
-                r=20;
-            }
-            if(snap&&id)r=std::min(43,r+(snap==3?-6:snap==2?4:1));
-            if(snap&&id)disk(x[j],y[j],r+(snap==2?10:7),j==other?0x78e5ff:0xffdf48);
-        }
-        int color=j==selected?0xffffff:mask&(1<<j)?accent:0x391b10;
-        disk(x[j],y[j],r+4,color);
-        if(j==selected || (mask&(1<<j)))disk(x[j],y[j],r+1,0x281309);
-        disk(x[j],y[j],r+1,id?0xffde70:0xb2896a);
-        if(!id){
-            for(int t=-8;t<=8;++t){disk(x[j]+t,y[j],2,0xfff4d6);disk(x[j],y[j]+t,2,0xfff4d6);}
-            continue;
-        }
-        disk(x[j],y[j],r-3,j?0xf39a32:0xe35a14);
-        int d=r-3,sz=2*d+1;
-        kk::Image face;
-        string name;
-        for(auto& e:emblems)if(id==e.serial){
-            if(*e.face && lib.Load(string("kk:x:Ev_")+e.face+"_00_00",face)&&Fit(face,sz,true))break;
-            name=lib.Text(e.name);break;
-        }
-        if(face.w!=sz||face.h!=sz){
-            if(name.empty())name="Z";
-            lib.Load(Text(sz,sz,22,'c',"391B10","-",name).substr(7),face);
-        }
-        if(face.w!=sz||face.h!=sz)continue;
-        for(int a=-d;a<=d;++a)for(int u=-d;u<=d;++u){
-            if(a*a+u*u>d*d)continue;
-            auto src=&face.rgba[((d+a)*sz+d+u)*4],dst=&img.rgba[((y[j]+a)*684+x[j]+u)*4];
-            for(int c=0;c<3;++c)dst[c]=(src[c]*src[3]+dst[c]*(255-src[3]))/255;
-        }
-    }
-    return true;
+    return lib.Load(key,img);
 }
 }

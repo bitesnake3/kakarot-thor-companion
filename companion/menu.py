@@ -217,106 +217,129 @@ def community(idx,ws,asset,hit,go,action,calc,pic,own,txt,rect,choose):
             show=gate('kk.board',i) if chosen else gate(calc('bOff'+str(i),f'kk.board != {i}'))
             txt(x+8,96,152,40,name,24 if len(name)<11 else 22,color,'c',**show)
         hit([x,12,168,136],action('b.'+str(i),kind='flag',flag='communityView',value=i),name,unlocked)
-    titled(own,20,156,764,722)
-    pic(44,162,400,56,'',src_bind='cm.head',**gate(calc('cm.any','kk.board >= 0')))
-    pic(464,162,300,56,'',src_bind='cm.lead',**gate('cm.any'))
-    own(34,233,Image.new('RGBA',(742,559),'#FFF0C0'),**gate('cm.any'))
-    pic(39,238,732,549,'',src_bind='kk.layout')
-    right=len(ws)
-    titled(own,790,156,430,722)
-    for name,g in [('Members','cm.chooser'),('Soul Emblem','cm.detail'),('Rank bonuses','cm.stats'),('Layouts',calc('cm.anyLayout','cm.layouts > 0'))]:
-        txt(814,162,380,56,name,34,'471A07','l',**gate(g))
-    side=len(ws)
-    enabled='cm.stats'
-    txt(74,412,1090,160,'No Community Boards unlocked yet',42,GOLD,'c',**gate('kk.board',-1))
-    for key,x,y,w in [('points',804,240,404),('tier',804,350,410),('bonus',804,430,411),('target',804,510,408)]:
-        pic(x,y,w,72,'',src_bind='kk.'+key,**gate(enabled))
-    rect(804,326,376,3,'975431',**gate(enabled))
-    for x,word,step in [(793,'Prev','8'),(995,'Next','0')]:
-        own(x,747,chrome.pill(189,99),**gate(enabled))
-        txt(x,747,189,99,word,32,CREAM,'c',**gate(enabled))
-        value=calc('bonus'+word,'(kk.bonusRank + '+step+') % 10 + 1')
-        hit([x,747,189,99],action('bonus.'+word,kind='flag',flag='bonusPick',value='$'+value),word,enabled)
-    # The tap centres are generated from the same socket grid as the native renderer.
     import json
     from pathlib import Path
-    def soul(n):
-        return action('soul'+str(n),kind='module',action='kk.soul',argument=n)
-    def tile(x,y,w,h,label,act,show,hot=False):
-        own(x,y,chrome.pill(w,h,hot),**gate(show))
-        txt(x+5,y,w-10,h,label,29,DARK if hot else CREAM,'c',**gate(show))
-        hit([x,y,w,h],act,label,show)
-    for i,spots in enumerate(json.loads(Path(__file__).with_name('sockets.json').read_text())):
-        show=calc('cm.tap'+str(i),f'kk.board == {i} && cm.layouts != 1 && cm.layouts != 2')
-        for j,(x,y) in enumerate(spots):
-            if not j:
-                hit([x-36,y-36,72,72],soul(i*100),'Leader',show)
-                continue
-            dest=action(f'drop{i}_{j}',kind='module',action='kk.drop.'+str(i*100+j),argument='$payload')
-            pic(x-36,y-36,72,72,'',src_bind='cm.socket'+str(j),on_tap=soul(i*100+j),payload='$cm.carry'+str(j),draggable=True,drag_scale=1.25,drop_action=dest,highlight_color='#FFBEFF47',**gate(show))
-        ret=action(f'return{i}',kind='module',action='kk.drop.'+str(i*100+99),argument='$payload')
-        ws.append(dict(type='rect',rect=[778,534,423,351],color='#00000000',frame=4,drop_action=ret,highlight_color='#FFFFD960',**gate(show)))
-    detail='cm.detail'
-    for name,x,y,w,h in [('face',930,243,110,110),('title',799,351,378,56),('link',800,428,376,52),('bonus',800,481,375,48),('partners',799,535,378,148),('number',928,696,120,62)]:
-        pic(x,y,w,h,'',src_bind='cm.'+name,**gate(detail))
-    rect(811,415,352,3,'BB6931',**gate(detail))
-    cycle=calc('cm.cycle','cm.detail && cm.many')
-    tile(798,691,121,71,'Prev',soul(700),cycle)
-    tile(1053,691,121,71,'Next',soul(701),cycle)
-    tile(807,784,356,80,'Back to roster',soul(-1),detail)
-    pic(48,806,531,64,'',src_bind='cm.notice',**gate(calc('cm.live','kk.board >= 0')))
-    hit([48,798,531,83],soul(705),'Rank bonuses',calc('cm.rankTap','kk.board >= 0 && cm.layouts != 1 && cm.layouts != 2'))
-    tile(585,794,167,80,'Undo',action('undoSoul',kind='module',action='kk.undoSoul',argument=3),'cm.undo',True)
-    tile(585,794,167,80,'Ranks',soul(705),calc('cm.ranks','kk.board >= 0 && cm.undo == 0 && cm.stats == 0 && cm.layouts != 1 && cm.layouts != 2'))
-    tile(585,794,167,80,'Back',soul(-1),calc('cm.exit','cm.stats && cm.undo == 0'))
-    # The portrait owns a drag. Swipe on the name to scroll the roster.
-    normal=calc('cm.normal','cm.chooser && cm.rankUp == 0 && cm.previewing != 1')
+    here=Path(__file__)
+    any_=calc('cm.any','kk.board >= 0')
+    def soul(n):return action('soul'+str(n),kind='module',action='kk.soul',argument=n)
     def layout(n):return action('layout'+str(n),kind='module',action='kk.layout',argument=n)
-    tile(1023,244,163,81,'Layouts',layout(1),normal)
-    for name,y,h in [('project',237,48),('impact',285,51)]:
-        pic(794,y,390,h,'',src_bind='cm.'+name,**gate('cm.previewing'))
-    pic(792,240,228,49,'',src_bind='cm.bestTitle',**gate(calc('cm.bestAll','cm.normal && cm.emptyPick != 1')))
-    txt(792,240,228,49,'Best here',29,GOLD,'c',**gate(calc('cm.bestHere','cm.normal && cm.emptyPick == 1')))
-    pic(794,237,390,48,'',src_bind='cm.upTitle',**gate('cm.rankUp'))
-    pic(794,285,390,51,'',src_bind='cm.upBonus',**gate('cm.rankUp'))
+    def tile(x,y,w,h,label,act,show,hot=False,size=30):
+        own(x,y,chrome.pill(w,h,hot),**gate(show))
+        txt(x+5,y,w-10,h-3,label,size,DARK if hot else CREAM,'c',**gate(show))
+        hit([x,y,w,h],act,label,show)
+    # Left: rank, the three buttons and the board. Everything on it is one picture from the module.
+    own(20,156,chrome.panel(854,722));own(26,160,chrome.fade(842,84,chrome.ORANGE))
+    for name,r in [('head',(42,160,140,48)),('lead',(200,162,170,46)),('next',(42,204,330,36))]:
+        pic(*r,'',src_bind='cm.'+name,**gate(any_))
+    pic(26,240,842,631,'',src_bind='kk.layout',**gate(any_))
+    frame=Image.new('RGBA',(842,631));ImageDraw.Draw(frame).rectangle((0,0,841,630),outline='#FFF0C0',width=5)
+    own(26,240,frame,**gate(any_))
+    txt(74,412,740,160,'No Community Boards unlocked yet',38,GOLD,'c',**gate('kk.board',-1))
+    tile(376,163,160,79,'Undo',action('undoSoul',kind='module',action='kk.undoSoul',argument=3),'cm.undo',True)
+    tools=calc('cm.tools','kk.board >= 0 && cm.layouts == 0')
+    tile(540,163,160,79,'Ranks',soul(705),tools);tile(704,163,160,79,'Layouts',layout(1),tools)
+    # One touch area per spot, as large as its neighbours allow. The portrait in it can be dragged.
+    rooms=json.loads(here.with_name('sockrooms.json').read_text())
+    for i,spots in enumerate(json.loads(here.with_name('sockets.json').read_text())):
+        show=calc('cm.tap'+str(i),f'kk.board == {i} && cm.layouts == 0')
+        for j,(x,y) in enumerate(spots):
+            r=rooms[i][j];box=(x-r//2,y-r//2,r,r)
+            if not j:hit(list(box),soul(i*100),'Leader',show);continue
+            dest=action(f'drop{i}_{j}',kind='module',action='kk.drop.'+str(i*100+j),argument='$payload')
+            pic(*box,'',src_bind='cm.socket'+str(j),on_tap=soul(i*100+j),payload='$cm.carry'+str(j),draggable=True,drag_scale=1.25,drop_action=dest,highlight_color='#00000000',**gate(show))
+        ret=action(f'return{i}',kind='module',action='kk.drop.'+str(i*100+99),argument='$payload')
+        ws.append(dict(type='rect',rect=[884,250,336,628],color='#00000000',frame=4,drop_action=ret,highlight_color='#FFFFD960',**gate(calc('cm.off'+str(i),f'cm.tap{i} && cm.moving'))))
+    # Right: members, a member's links, one link, or what is about to happen.
+    own(884,156,chrome.panel(336,722));own(890,160,chrome.fade(324,84,chrome.ORANGE))
+    face=calc('cm.faced','cm.card > 0 || cm.link')
+    pic(892,163,78,78,'',src_bind='cm.who',**gate(face));pic(976,161,156,82,'',src_bind='cm.title',**gate(face))
+    for k,w in ((0,230),(1,300)):
+        pic(902,161,w,82,'',src_bind='cm.title',**gate(calc('cm.wide'+str(k),'cm.any && cm.faced != 1 && '+('' if k else '!')+'(cm.stats || cm.layouts > 0)')))
+    for k,lines in ((1,[((26,26),(52,52)),((52,26),(26,52))]),(2,[((49,24),(33,39)),((33,39),(49,54))])):
+        im=chrome.pill(78,79);q=3;l=Image.new('RGBA',(78*q,79*q))
+        for e in lines:
+            ImageDraw.Draw(l).line([(x*q,y*q) for x,y in e],'#FFF9EA',7*q)
+            for x,y in e:ImageDraw.Draw(l).ellipse((x*q-10,y*q-10,x*q+10,y*q+10),'#FFF9EA')
+        im.alpha_composite(l.resize((78,79),Image.LANCZOS));g=calc('cm.close'+str(k),f'cm.close == {k}')
+        own(1136,163,im,**gate(g));hit([1132,158,88,88],soul(-k),'Close' if k==1 else 'Back',g)
+    preview=action('dragTap',kind='module',action='kk.previewSoul',argument='$payload')
+    def listing(id,show,y,h,rowh,count,n,parts,reset):
+        scroll=dict(id=id,rect=[890,y,324,h],count_bind=count,row_h=rowh,bar='#FFFFE2A0',bar_w=8,reset_bind=reset,show_bind=show)
+        for k,p in enumerate(parts(y)):
+            ws.append(p);p.update(repeat=n,repeat_bind=count,repeat_dy=rowh,scroll=scroll if not k else id)
+    for k,(show,h) in enumerate([('cm.long',622),('cm.brief',446)]):
+        g=calc(show,f'cm.list == {k+1}')
+        def parts(y):
+            base=dict(type='image',color='#FFFFFFFF')
+            yield dict(base,rect=[892,y,314,106],src=asset(chrome.row(314,106)),**gate(g))
+            yield dict(base,rect=[892,y,314,106],src=asset(chrome.row(314,106,True)),hide_bind='cm.hot{i}',keep_min=1,keep_max=1)
+            yield dict(base,rect=[892,y,314,106],src='',src_bind='cm.row{i}',on_tap=preview,payload='$cm.id{i}',**gate(g))
+        listing('souls'+str(k),g,250,h,112,calc('cm.rows'+str(k),f'{show} ? cm.rows : 0'),160,parts,'cm.turn')
+    txt(892,420,324,72,'No free members',30,GOLD,'c',**gate('cm.none'))
+    for k,h in ((1,622),(2,500)):
+        g=calc('cm.page'+str(k),f'cm.card == {k}')
+        def parts(y):
+            base=dict(type='image',color='#FFFFFFFF')
+            yield dict(base,rect=[892,y,314,150],src=asset(chrome.row(314,150)),**gate(g))
+            act=action('bondTap',kind='module',action='kk.bond',argument='$payload')
+            yield dict(base,rect=[892,y,314,150],src='',src_bind='cm.bond{i}',on_tap=act,payload='$cm.n{i}',**gate(g))
+        listing('bonds'+str(k),g,250,h,156,calc('cm.cards'+str(k),f'cm.page{k} ? cm.cards : 0'),24,parts,'cm.whoId')
+    txt(892,420,324,72,'No links',30,GOLD,'c',**gate('cm.noBonds'))
+    edit='cm.page2'
+    for k,name in enumerate(('Move','Replace','Remove')):
+        x=890+108*k
+        own(x,768,chrome.subtab(112,98),**gate(edit));txt(x+5,768,102,94,name,24,CREAM,'c',**gate(edit));hit([x+2,762,108,110],soul(801+k),name,edit)
+    link='cm.link'
+    pic(892,248,324,42,'',src_bind='cm.linkName',**gate(link));pic(892,288,324,36,'',src_bind='cm.linkValue',**gate(link))
+    def parts(y):
+        base=dict(type='image',color='#FFFFFFFF')
+        yield dict(base,rect=[892,y,314,106],src=asset(chrome.row(314,106)),**gate(link))
+        yield dict(base,rect=[892,y,314,106],src=asset(chrome.row(314,106,True)),hide_bind='cm.next{i}',keep_min=1,keep_max=1)
+        yield dict(base,rect=[892,y,314,106],src='',src_bind='cm.mate{i}',on_tap=action('mateTap',kind='module',action='kk.mate',argument='$payload'),payload='$cm.mi{i}',**gate(link))
+    listing('mates',link,330,330,112,'cm.mates',6,parts,'cm.whoId')
+    pic(892,662,324,36,'',src_bind='cm.whole',**gate(link))
+    pic(890,256,324,430,'',src_bind='cm.duo',**gate('cm.duoOn'))
+    info=calc('cm.info','cm.act > 0')
+    pic(892,698,324,40,'',src_bind='cm.info0',**gate(info));pic(892,734,324,38,'',src_bind='cm.info1',**gate(info))
+    for k,(x,w,g) in enumerate([(892,320,'cm.links != 1'),(1030,184,'cm.links')]):
+        for on in (1,2):
+            q=calc(f'cm.act{k}{on}',f'cm.act == {on} && {g}');own(x,776,chrome.pill(w,94,on==1),**gate(q))
+        q=calc(f'cm.go{k}',f'cm.act > 0 && {g}')
+        ws.append(dict(type='image',rect=[x+(w-300)//2 if not k else x+(w-164)//2,776,300 if not k else 164,90],src='',src_bind='cm.actText' if not k else 'cm.actShort',color='#FFFFFFFF',**gate(q)))
+        hit([x-2,772,w+4,102],soul(800),'Confirm',calc(f'cm.can{k}',f'cm.act == 1 && {g}'))
+    tile(890,776,140,94,'Links',soul(804),'cm.links')
+    # While a member is dragged off the board.
+    moving='cm.moving'
+    pic(979,300,146,146,'',src_bind='cm.carry',**gate(moving))
+    own(898,520,chrome.slab(308,250,'#613017','#FFCE55'),**gate(moving))
+    txt(908,570,288,80,'Drop here',34,GOLD,'c',**gate(moving));txt(908,640,288,70,'to remove',30,CREAM,'c',**gate(moving))
+    # Rank bonuses
+    stats='cm.stats'
+    for key,y in [('points',262),('tier',362),('bonus',442),('target',522)]:
+        pic(904,y,316,72,'',src_bind='kk.'+key,**gate(stats))
+    rect(904,346,296,3,'975431',**gate(stats))
+    for x,word,step in [(892,'Prev','8'),(1056,'Next','0')]:
+        value=calc('bonus'+word,'(kk.bonusRank + '+step+') % 10 + 1')
+        tile(x,680,158,92,word,action('bonus.'+word,kind='flag',flag='bonusPick',value='$'+value),stats)
+    tile(892,778,322,92,'Back',soul(-1),stats)
     for mode in (1,2):
         g=calc('cm.mode'+str(mode),f'cm.layouts == {mode}')
         if mode==1:
-            txt(794,262,390,48,'Kept until you close the game',26,'FFE9C0','c',**gate(g))
+            txt(894,254,316,48,'Kept until you close the game',22,'FFE9C0','c',**gate(g))
             for k in range(2):
-                y=355+198*k
-                pic(800,y,378,62,'',src_bind='cm.bank'+str(k),**gate(g))
-                tile(790,y+74,226,86,'Hold to save',layout(2+k),g)
+                y=316+210*k
+                pic(894,y,316,60,'',src_bind='cm.bank'+str(k),**gate(g))
+                tile(892,y+66,186,98,'Hold to save',layout(2+k),g,size=25)
                 w=ws[-1];w.update(on_hold=w.pop('on_tap'),hold_ms=650)
-                tile(1024,y+74,166,86,'Load',layout(4+k),calc('cm.review'+str(k),f'cm.mode1 && cm.stored{k}'),True)
-            tile(800,775,378,80,'Back',layout(7),g)
+                tile(1080,y+66,134,98,'Load',layout(4+k),calc('cm.review'+str(k),f'cm.mode1 && cm.stored{k}'),True)
+            tile(892,778,322,92,'Back',layout(7),g)
         else:
             for k,name in enumerate(['review','changes','links','result','level']):
-                pic(800,254+k*78,378,62 if not k else 60,'',src_bind='cm.'+name,**gate(g))
-            tile(800,660,378,88,'Restore',layout(6),calc('cm.restore','cm.mode2 && cm.restorable'),True)
-            tile(800,768,378,83,'Cancel',layout(1),g)
-    scroll=dict(id='souls',rect=[789,347,402,525],count_bind=calc('cm.poolShown','cm.layouts > 0 ? 0 : cm.poolSize'),row_h=105,bar='#FFFFE2A0',bar_w=8,reset_bind='kk.board',show_bind='cm.chooser')
-    preview=action('dragTap',kind='module',action='kk.previewSoul',argument='$payload')
-    own(786,349,chrome.row(400,99),**gate('cm.chooser'))
-    ws[-1].update(scroll=scroll,repeat=160,repeat_bind='cm.poolSize',repeat_dy=105)
-    for k,(x,y,w,h) in enumerate([(794,352,94,94),(898,353,268,48),(944,400,171,55)]):
-        pic(x,y,w,h,'',src_bind='cm.'+['pic','name','value'][k]+'{i}',**gate('cm.chooser'))
-        ws[-1].update(scroll='souls',repeat=160,repeat_bind='cm.poolSize',repeat_dy=105,on_tap=preview,payload='$cm.id{i}')
-        if not k:ws[-1].update(draggable=True,drag_scale=1.24)
-    returning=calc('cm.returning','kk.board >= 0 && @drag && @drag_payload > 200')
-    txt(790,438,398,72,'No free emblems',30,GOLD,'c',**gate('cm.none'))
-    own(786,338,chrome.fade(418,534,chrome.BODY),**gate(returning))
-    pic(916,365,146,146,'',src_bind='cm.moving',**gate(returning))
-    own(795,536,chrome.slab(389,324,'#613017','#FFCE55'),**gate(returning))
-    txt(810,591,360,96,'Return to roster',34,GOLD,'c',**gate(returning))
-    txt(810,688,360,80,'Drop here to remove',28,CREAM,'c',**gate(returning))
-    # The right column was laid out for a panel that began ten pixels further left.
-    for w in ws[side:]:
-        if w['rect'][0]>=778 and w['rect'][1]>=229:
-            w['rect'][0]+=10
-            if isinstance(w.get('scroll'),dict):w['scroll']['rect'][0]+=10
-    for show,word in [('cm.chooser','Drag a member onto the board to place them.'),('cm.detail','Tap another emblem on the board to compare.'),('cm.stats','Higher ranks add a bonus for the whole party.'),('cm.anyLayout','Hold to save a layout, then load it later.')]:
-        tip(pic,own,txt,word,**gate(show))
+                pic(894,258+k*76,316,60,'',src_bind='cm.'+{'links':'gains'}.get(name,name),**gate(g))
+            tile(892,672,322,94,'Load',layout(6),calc('cm.restore','cm.mode2 && cm.restorable'),True)
+            tile(892,778,322,92,'Cancel',layout(1),g)
+    own(16,884,chrome.tip(1224));pic(68,884,34,44,text(34,44,27,'?','FFF2CF','c'))
+    pic(116,884,1090,46,'',src_bind='cm.tip',**gate(any_))
 
 def palette(ws,asset,hit,go):
     image(ws,[0,0,1240,936],tex('Skilltree_Bg',1240,936))

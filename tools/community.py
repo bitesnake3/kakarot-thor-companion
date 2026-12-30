@@ -28,6 +28,17 @@ for line in s.strip().splitlines():
     u,v=[roundaway(t*((96-d)*.5/d)) for t in (dx,dy)]
     x[j]=min(626,max(57,x[j]-u));y[j]=min(455,max(57,y[j]-v))
     x[k]=min(635,max(48,x[k]+u));y[k]=min(464,max(48,y[k]+v))
- coords.append([[round(39+732*u/684),round(238+549*v/513)] for u,v in zip(x,y)])
+ coords.append([[round(26+842*u/684),round(240+631*v/513)] for u,v in zip(x,y)])
+# Touch size of a spot: up to its nearest neighbour, at most 156, inside the panel.
+rooms=[]
+for spots in coords:
+ row=[]
+ for j,a in enumerate(spots):
+  near=min(math.dist(a,b) for k,b in enumerate(spots) if k!=j)
+  room=2*min(a[0]-22,872-a[0],a[1]-236,875-a[1])
+  row.append(int(min(156,near+4,max(118,room)))//2*2)
+ rooms.append(row)
 Path('companion/sockets.json').write_text(json.dumps(coords))
-
+Path('companion/sockrooms.json').write_text(json.dumps(rooms))
+rows=['{'+', '.join('{%d, %d, %d}'%(*a,r) for a,r in zip(*p))+'}' for p in zip(coords,rooms)]
+Path('native/kk/kk_touchspots.inc').write_text('// Centre and touch size of every spot, on the 1240 x 1080 page (tools/community.py).\nstatic constexpr int touchSpots[7][32][3]={'+', '.join(rows)+'};\n')

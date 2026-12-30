@@ -18,7 +18,7 @@ They only need to be made again for a new game version. The scripts read data ta
 | `tools/searchareas.py` | `kk_areas_gen.inc`: the quest step each search area belongs to |
 | `tools/cookbook.py` | `kk_cookbook_gen.inc`: recipes, meal boosts, vehicle parts, gifts and where items are found |
 | `tools/dlcquests.py` | `kk_quests_gen.inc`: quests, item goals and rewards of the stories sold separately (from `build/dlc_quests.json` and `build/dlc_loot.json`, read from a running game) |
-| `tools/community.py` | `kk_links.inc`, `companion/sockets.json`: emblem links and places (uses `tools/community_links.json`) |
+| `tools/community.py` | `kk_links.inc`, `kk_touchspots.inc`, `companion/sockets.json`, `companion/sockrooms.json`: emblem links, places and touch sizes (uses `tools/community_links.json`) |
 | `tools/substories.py` | `kk_substories_gen.inc`: when and where a substory can start (uses `tools/substories.json`) |
 
 `companion/gen.py` itself writes `kk_points_gen.inc`, `kk_maps_gen.inc`, `kk_landmarks_gen.inc` and `kk_tree_layout.inc`, and `kk_press_gen.inc` with `--press`. It needs no game files. The backdrops in `companion/ui/` are drawn for this project.
