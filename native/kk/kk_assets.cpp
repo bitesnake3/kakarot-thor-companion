@@ -369,6 +369,17 @@ std::string Library::Text(const std::string& key) {
     }
     auto it = text_.find(key);
     if (it != text_.end()) return it->second;
+    // "<row>~<row>": the second one is what the first leaves open ("Head toward <var 1> on the World Map!").
+    if (const auto at = key.find('~'); at != std::string::npos) {
+        std::string text = Text(key.substr(0, at));
+        const std::string place = Text(key.substr(at + 1));
+        for (size_t from = text.find("<var 1"); from != std::string::npos; from = text.find("<var 1", from + place.size())) {
+            const size_t to = text.find('>', from);
+            if (to == std::string::npos) break;
+            text.replace(from, to + 1 - from, place);
+        }
+        return text;
+    }
     return key == "Minimap_Mapicon_Bonfire" ? "Campfire" : std::string();   // no name in every version
 }
 
@@ -683,16 +694,19 @@ bool Library::Load(const std::string& key, Image& out) {
         // "<row>|<suffix>": the game's words followed by the companion's own (a distance).
         const size_t bar = f[6].find('|');
         const std::string row = f[6].substr(0, bar), suffix = bar == std::string::npos ? "" : f[6].substr(bar + 1);
-        std::string text;
+        std::string text, plain;
         bool tag = false;
+        // 'q' paints the words the game marks in gold. A text for two lines goes without: that is plain text.
         for (char ch : Text(row) + suffix) {
             if (ch == '<') tag = true;
             else if (ch == '>') tag = false;
-            else if (!tag) text += ch;
+            else if (!tag) plain += ch;
         }
-        if (text.empty()) return false;
+        if (plain.empty()) return false;
+        const bool marked = f[3] == "q" && plain.size() * std::atof(f[2].c_str()) * .5 < std::atof(f[0].c_str()) * 1.3;
+        text = marked ? Text(row) + suffix : plain;
         std::string spec;
-        for (int i = 0; i < 6; ++i) spec += f[size_t(i)] + ":";
+        for (int i = 0; i < 6; ++i) spec += (i == 3 && !marked && f[3] == "q" ? "l" : f[size_t(i)]) + ":";
         return RenderText(spec + text, out);
     }
     if (key.rfind("kk:x:", 0) != 0) return false;

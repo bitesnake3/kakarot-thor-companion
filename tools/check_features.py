@@ -36,10 +36,10 @@ struct Host {
  bool (*read_memory)(void*,U,void*,size_t)=nullptr;
 }host;
 U expNow=1000,supportNow=500;unsigned levelNow=3,orbsNow=0,itemsNow=0;map<string,int> num;map<string,string> txt;
-int enemies=0,hp=100,nav=0,gauge=0,scene=0;U hero=11,area=123;
+int enemies=0,hp=100,nav=0,gauge=0,scene=0,after=0;U hero=11,area=123;
 bool field=true;
 string reward;
-U I(Host*,string k){return k=="ue.world"?area:k=="fight.enemyVisibility"?gauge:k=="kk.scene"?scene:k=="fight.hero"?hero:k=="fight.count"?enemies:0;}
+U I(Host*,string k){return k=="ue.world"?area:k=="fight.enemyVisibility"?gauge:k=="kk.scene"?scene:k=="kk.after"?after:k=="fight.hero"?hero:k=="fight.count"?enemies:0;}
 double F(Host*,string){return hp;}
 void PubI(Host*,string k,long long value){num[k]=int(value);if(k=="kk.nav")nav=int(value);}
 void PubT(Host*,string k,string value){txt[k]=value;if(k=="kk.ve0")reward=value;}
@@ -110,6 +110,9 @@ int main(){
  ally=-1;run("live",9000);levelNow=3;expNow=1100;run("live");gauge=3;run("fight");gauge=1;expNow=1300;run("live");assert(run("live",400)==7&&num["kk.vHold"]==1);
  run("victory",300);scene=1;hero=22;area=456;hp=0;assert(run("victory",2000)==0&&num["kk.vHold"]==1&&txt["kk.ve0"]=="+200 EXP");
  assert(run("victory",4000)==6&&num["kk.vHold"]==0);scene=0;hero=11;area=123;hp=100;gauge=0;
+ // A scene follows: no Map before the page (kk.vHold stays 0 until it is open), names still filled in.
+ run("live",9000);expNow=1300;run("live");gauge=3;run("fight");gauge=1;scene=after=1;expNow=1400;run("live");assert(run("live",400)>0);
+ assert(num["kk.vHold"]==0);run("victory",100);assert(num["kk.vHold"]==1&&txt["kk.ve0"]=="+100 EXP");after=0;run("victory",7000);assert(num["kk.vHold"]==0);scene=0;gauge=0;run("live",9000);
  // EXP that does not belong to the list: no bar, no wrong promise.
  ally=-1;run("live",9000);start();expNow=99999;run("live",400);assert(num["kk.vBar0"]==0&&txt["kk.vNext"].empty());
  puts("Rewards, loss, new wave, transition, dismissal and prior tab verified.");

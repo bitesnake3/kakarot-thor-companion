@@ -265,7 +265,7 @@ struct State {
         return m.Name(m.D(map.ptr + 0x7A8));
     }
 
-    void Icons(const Mem& m, std::vector<Icon>& out, std::vector<Search>& ranges) const {
+    void Icons(const Mem& m, U manager, std::vector<Icon>& out, std::vector<Search>& ranges) const {
         // A range-only HUD target can also use a type-less world component.
         // Validate the owner and target before trusting a retained radius.
         U targets[16]{};
@@ -305,6 +305,23 @@ struct State {
             if (Alive(m,r) && ActorPos(m,r.ptr,x,y) && std::none_of(out.begin(),out.end(),[&](const Icon& ic){
                 return ic.type==64 && std::abs(ic.x-x)<500 && std::abs(ic.y-y)<500;})) out.push_back({x,y,64});
         }
+        // The list the game's own map is made from (AT_UIMapManager +0x178: type, actor at +0x18). It also holds
+        // what has no icon component of its own, such as rumors and some dinosaurs.
+        if (manager) {
+            static thread_local std::vector<uint8_t> raw;
+            const U list = m.P(manager+0x178);
+            const unsigned n = m.D(manager+0x180);
+            raw.resize(n<=512 ? n*0x28 : 0);
+            if (!raw.empty() && Mem::Heap(list) && m.h->read_memory(m.h->userdata,list,raw.data(),raw.size()))
+                for (unsigned i=0; i<raw.size()/0x28; ++i) {
+                    const int type = raw[i*0x28];
+                    U actor; std::memcpy(&actor,&raw[i*0x28+0x18],8);
+                    if (!type || type>=70 || type==20 || type==21 || type==24 || type==26 || type==29 || !Mem::Heap(actor)) continue;
+                    double x, y;
+                    if (ActorPos(m,actor,x,y) && std::none_of(out.begin(),out.end(),[&](const Icon& ic){
+                        return ic.type==type && std::abs(ic.x-x)<50 && std::abs(ic.y-y)<50;})) out.push_back({x,y,type});
+                }
+        }
         // Some v1.70 POIs use the minimap target list without an active world
         // icon component. Only accept entries owned by this map, and avoid
         // drawing the same target twice as the level streams in.
@@ -334,30 +351,38 @@ struct State {
     // The minimap's landmark pictures (Map_Tex_C Img_Icon_AreaNN_* at +0x818..+0x9F8): those the game
     // shows for this field area, placed on its 1080 x 1080 map canvas (Dmy_Map, centred).
     // UWidget +0x28 Slot, +0xC3 Visibility; UCanvasPanelSlot +0x38 offsets (x, y, w, h), +0x58 alignment.
-    void Marks(const Mem& m, int area, double lx, double ly, double rx, double ry, std::vector<Mark>& out) const {
+    void Marks(const Mem& m, double lx, double ly, double rx, double ry, std::vector<Mark>& out) const {
         if (!Alive(m, map)) return;
         const U tex = m.P(map.ptr + 0x508);
         if (!Mem::Heap(tex)) return;
-        char want[16];
-        std::snprintf(want, sizeof want, "Img_Icon_Area%02d", area);
-        for (U at = 0x818; at <= 0x9F8; at += 8) {
-            const U img = m.P(tex + at);
-            if (!Mem::Heap(img)) continue;
-            const std::string n = m.ObjName(img);
-            if (n.compare(0, 15, want) != 0) continue;
-            uint8_t vis = 1;
-            m.Read(img + 0xC3, vis);
-            if (vis == 1 || vis == 2) continue;  // collapsed / hidden: not on the game's map now
-            const U slot = m.P(img + 0x28);
-            float l[4], al[2];
-            if (!Mem::Heap(slot) || !m.Read(slot + 0x38, l) || !m.Read(slot + 0x58, al)) continue;
-            if (!(l[2] > 0 && l[3] > 0 && l[2] < 1080 && l[3] < 1080)) continue;
-            const double cx = 540 + l[0] + (0.5 - al[0]) * l[2], cy = 540 + l[1] + (0.5 - al[1]) * l[3];
-            // Texture: the widget's name without "Img_" (variants "_0N" share their base picture).
-            std::string t = n.substr(4);
-            if (std::count(t.begin(), t.end(), '_') > 3) t = t.substr(0, t.rfind('_'));
-            out.push_back({lx + cx / 1080 * (rx - lx), ly + cy / 1080 * (ry - ly), t, l[2], l[3]});
-        }
+        // The map's canvas holds one panel of pictures per area and story; the game shows the one it is on.
+        auto each = [&](U canvas, auto&& use) {   // the visible children and their slots
+            const U list = m.P(canvas + 0x108);
+            const unsigned n = m.D(canvas + 0x110);
+            if (!Mem::Heap(list) || n > 128) return;
+            for (unsigned i = 0; i < n; ++i) {
+                const U slot = m.P(list + 8 * i), w = Mem::Heap(slot) ? m.P(slot + 0x30) : 0;
+                uint8_t vis = 1;
+                if (Mem::Heap(w) && m.Read(w + 0xC3, vis) && vis != 1 && vis != 2) use(w, slot);
+            }
+        };
+        const U root = m.P(tex + 0x3E8);
+        if (!Mem::Heap(root)) return;
+        each(root, [&](U panel, U) {
+            if (m.ObjName(panel).compare(0, 8, "Pnl_Area") != 0) return;
+            each(panel, [&](U img, U slot) {
+                const U art = m.P(img + 0x150);
+                if (!Mem::Heap(art)) return;
+                const std::string t = m.ObjName(art);
+                float l[8], al[2];
+                uint8_t fit = 0;
+                if (t.compare(0, 9, "Icon_Area") != 0 || !m.Read(slot + 0x38, l) || !m.Read(slot + 0x58, al)) return;
+                if (m.Read(slot + 0x60, fit) && fit && (!m.Read(img + 0x110, l[2]) || !m.Read(img + 0x114, l[3]))) return;  // as large as its picture
+                if (!(l[2] > 0 && l[3] > 0 && l[2] < 1080 && l[3] < 1080)) return;
+                const double cx = 1080 * l[4] + l[0] + (0.5 - al[0]) * l[2], cy = 1080 * l[5] + l[1] + (0.5 - al[1]) * l[3];
+                out.push_back({lx + cx / 1080 * (rx - lx), ly + cy / 1080 * (ry - ly), t, l[2], l[3]});
+            });
+        });
     }
 
     void Quests(const Mem& m, std::vector<Quest>& out) const {

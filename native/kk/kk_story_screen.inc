@@ -99,23 +99,44 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
         else if(armed&&!holding&&++quiet>=(on(in.event)||on(in.talk)?2:!own||on(in.fade)?8:15)){holding=soft=true;free=lost=0;}
         if(soft&&(scene||fight))soft=false;
         if(soft&&busy&&!walk){holding=soft=false;free=lost=0;}   // it was something else
+        // After a fight of a mission the game keeps talk_event on until its scene starts, up to ten seconds later:
+        // the EXP and the rewards come in between. The player has no control in that time, so it belongs to the scene.
+        const bool battle=fight||(I(m.h,"fight.enemyVisibility")==3&&I(m.h,"fight.target")>0);
+        if(battle){fought=240;if(after||before)holding=after=false;before=0;}
+        else if(walk||menu||away)fought=0;
+        else if(fought>0&&!top){
+            if(!holding&&known&&on(in.event)){holding=after=true;soft=false;free=lost=fought=0;}
+            else --fought;
+        }
+        if(scene||!holding){after=false;before=0;}
+        // Paused. In a fight the game's pause screen takes the buttons (UI_COMMON) from everything else; in the
+        // field its menu is the page on top. The World Map is neither.
+        // Game Over comes up in the same way, with the player at 0 HP.
+        const double hp=F(m.h,"fight.hp"),most=F(m.h,"fight.hpMax");
+        if(battle&&most>0&&hp>=0&&hp<1)beaten=true;
+        else if(!known||away||walk||hp>=1)beaten=false;
+        const int stop=!known||away||scene?0:beaten&&!walk&&on(in.common)?3:holding?0:battle?!walk&&on(in.common)?1:0:top?2:0;
+        pausing=stop&&stop==paused?0:stop?pausing+1:0;
+        if(!stop||stop==2||pausing>=2)paused=stop;
         if(fight||(Mem::Heap(cls)&&m.ObjName(cls)=="ATTitleController")){holding=false;free=lost=0;}
         else if(scene){holding=true;free=lost=0;}
         else if(holding){
             // Half a second of control: the next line of the same scene can come right after it.
-            if(away&&!walk)free=0;     // the loading widget can outlive the load itself
+            // On the way into a fight the player can move before the enemy's gauge is up. The battle page is next, not the Map.
+            if(!away&&known&&(before||(walk&&camera=="ViewActorBattle"))&&before<480){++before;free=lost=0;}
+            else if(away&&!walk)free=0;     // the loading widget can outlive the load itself
             else if(!known)free+=open?0:2;
             else if(walk||menu)free+=open?1:4;
             else free=0;
             // Never stay for good: 30 seconds without a line, a scene camera or a load. Someone can take
             // longer to read a pop-up window (UI_COMMON without the World Map), and a scene can go on after it.
             lost=open||away?0:lost+(on(in.common)?1:4);
-            if(free>=120||lost>=7200){holding=soft=armed=false;free=lost=0;}
+            if(free>=120||lost>=7200){holding=soft=armed=after=false;free=lost=0;}
         }
 #ifdef KK_PROBE
         static std::string last;static std::ofstream f("kk-hold-trace.txt");
-        std::string now=std::string(holding?soft?"SOFT":"HOLD":"free")+" busy "+std::to_string(busy)+" cam "+camera+" cine "+std::to_string(cinematic)+" open "+std::to_string(open)+" walk "+std::to_string(walk)+" menu "+std::to_string(menu)+
-            " away "+std::to_string(away)+" line "+std::to_string(line)+" arr "+std::to_string(arriving>0)+" fade "+std::to_string(on(in.fade))+" demo "+std::to_string(on(in.demo))+" known "+std::to_string(known)+" fight "+std::to_string(fight)+" top "+std::to_string(top);
+        std::string now=std::string(holding?soft?"SOFT":after?"AFTR":before?"PREP":"HOLD":"free")+" busy "+std::to_string(busy)+" cam "+camera+" cine "+std::to_string(cinematic)+" open "+std::to_string(open)+" walk "+std::to_string(walk)+" menu "+std::to_string(menu)+
+            " away "+std::to_string(away)+" line "+std::to_string(line)+" arr "+std::to_string(arriving>0)+" fade "+std::to_string(on(in.fade))+" demo "+std::to_string(on(in.demo))+" known "+std::to_string(known)+" fight "+std::to_string(fight)+" act "+std::to_string(battle)+" top "+std::to_string(top);
         if(!walk){now+=" ON";for(auto& [n,o]:in.all)if(on(o))now+=" "+n;const auto pw=game::U(I(m.h,"ue.pawn"));(void)pw;}
         if(now!=last){f<<ticks<<" "<<now<<std::endl;last=now;}
 #endif
@@ -132,6 +153,8 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
         if(Mem::Heap(pcClass)&&m.ObjName(pcClass)=="ATTitleController")story=0;
     }
     PubI(m.h,"kk.talking",holding);
+    PubI(m.h,"kk.after",after);
+    PubI(m.h,"kk.paused",paused);
     cinematic|=holding;
     PubI(m.h,"kk.scene",cinematic);
     PubI(m.h,"kk.storyId",story);

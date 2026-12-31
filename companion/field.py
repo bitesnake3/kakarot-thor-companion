@@ -269,13 +269,16 @@ def install(widgets, asset, action, hit, go, calc):
     # One slot space (kk.m0..108) shared by two groups so a tap's payload is the slot either way:
     # icons (your marker, map icons, story) and landmarks as their in-game names on a square canvas.
     pins = dict(group='pins', count=SLOTS, x='kk.m{i}.x', y='kk.m{i}.y', kind='kk.m{i}.kind', hide_when_kind=-1,
-                icon_src_bind='kk.m{i}.pin', size=42)
+                icon_src_bind='kk.m{i}.pin', size=48)
+    # The same markers larger, for a closer view. The module fills one of the four (kPinSizes).
+    larger=[dict(group=f'p{b}',count=SLOTS,x='kk.m{i}.x',y='kk.m{i}.y',icon_src_bind='kk.m{i}.p'+str(b),size=z)
+            for b,z in enumerate((62,78,94),1)]
     # Landmark pictures: a 256 px square canvas stands for 256 map pixels of a 1 km x 1 km area
     # picture (1080 px), so they scale with the map like the game's own (native/kk kMarkWorld).
     places = dict(group='places', count=SLOTS, x='kk.m{i}.x', y='kk.m{i}.y', kind='kk.m{i}.kind', hide_when_kind=-1,
                   icon_src_bind='kk.m{i}.place', size=256, size_world=round(256 * 1e6 / 1080))
     focus_ring = dict(group='ring', count=1, x='kk.ring.x', y='kk.ring.y', kind='kk.ring', hide_when_kind=-1,
-                      icon_src_bind='kk.ringSrc', size=104)
+                      icon_src_bind='kk.ringSrc', size=150)
     # Slot 0 is an arrow that has already loaded, slot 1 the current heading (kk_module.cpp).
     me = dict(group='me', count=2, x='kk.px', y='kk.py', icon_src_bind='kk.me{i}', size=96)
     # Each slot uses one of four world-sized canvases. Padding inside the
@@ -289,8 +292,13 @@ def install(widgets, asset, action, hit, go, calc):
     for i, (row, lx, ly, rx, ry, tex_name, field_no, name) in enumerate(rows):
         # One sharpened picture per area. The module only asks for these keys (kk.area).
         key=str(1000+i)
+        # The DAIMA maps are covered until the player gets there (native/kk/kk_fog.inc): one picture over the
+        # whole map, below the markers. Slot 0 is the one that is up while the next one loads.
+        cover=[dict(group='fog',count=2,x='kk.fogX',y='kk.fogY',kind='kk.fog'+str(85 if field_no==85 else 71),hide_when_kind=-1,
+                    icon_src_bind='kk.fog{i}',size=1080,size_world=round(rx-lx))] if field_no in (71,81,85) else []
+        # A town's pictures are drawn for its own, much smaller map.
         atlas['areas'][key]=dict(min=[lx, -ry], max=[rx, -ly], image=tex(tex_name)+':h2', clamp_view=False,
-                                 dynamic_markers=[places,*searches,focus_ring,pins,me])
+                                 dynamic_markers=[*cover,dict(places,size_world=round((rx-lx)*256/1080)) if row.startswith('area') else places,*searches,me,focus_ring,pins,*larger])
         atlas['zone_area'][key]=key
 
     zin=action('kk_zoom_in',kind='flag',flag='cmd.zoom',value=1)
@@ -306,8 +314,8 @@ def install(widgets, asset, action, hit, go, calc):
                         need_bind='kk.ready', pan_zoom=True, min_zoom=0.45, max_zoom=4.5,
                         view_rect_x0_bind='kk.vx0', view_rect_y0_bind='kk.vy0',
                         view_rect_x1_bind='kk.vx1', view_rect_y1_bind='kk.vy1', view_rect_pad=0,
-                        on_map_tap=mod('kk.maptap'), on_marker_tap=sel, marker_tap_groups=['pins', 'places'], marker_hit_px=51,
-                        groups={'pins': {}, 'places': {}, 'ring': {}, 'me': {}, **{s['group']:{} for s in searches}}))
+                        on_map_tap=mod('kk.maptap'), on_marker_tap=sel, marker_tap_groups=['pins', 'p1', 'p2', 'p3', 'places'], marker_hit_px=56,
+                        groups={'fog': {}, 'pins': {}, 'p1': {}, 'p2': {}, 'p3': {}, 'places': {}, 'ring': {}, 'me': {}, **{s['group']:{} for s in searches}}))
     own(0, 0, vignette())
 
     # Loads every heading once, hidden behind the tab bar.
@@ -405,7 +413,6 @@ def install(widgets, asset, action, hit, go, calc):
     own(636,28,chrome.pill(108,84),need_bind='kk.ready')
     img([655,36,70,70],tex('Micon28',70,70),need_bind='kk.ready')
     hit([636,28,108,84],center,'Recenter','mapHome')
-    categories=[('Side quests',25),('Collectibles',5),('Enemies',29),('Shops',1),('Dragon Balls',27),('Fishing',4),('Training',14),('Landmarks',3)]
     mark=len(widgets)
     for mode in [1,2]:
         flag=calc('mapSheet'+str(mode),f'kk.sheet == {mode} && kk.keyOpen')
@@ -418,18 +425,17 @@ def install(widgets, asset, action, hit, go, calc):
             hit([x,y,w,76],key,s,flag)
         label(74,255,790,75,'Map filters' if mode==1 else 'Places visited this session',41,'FFDA56','l')
         btn(936,256,238,'Done',mod('kk.key' if mode==1 else 'kk.visitDone'),True)
-        for i,(name,icon) in enumerate(categories,1):
-            x=60+569*((i-1)%2);y=356+106*((i-1)//2)
-            own(x,y,chrome.slab(550,95,'#592D1C'),need_bind=flag)
-            img([x+25,y+14,66,66],tex('Micon%02d'%icon,66,66),need_bind=flag)
-            label(x+101,y,292,95,name,31,'FFF4DF','l')
-            if mode==1:
-                states=[text(120,60,29,s,c,'c') for s,c in [('Off','CEAA92'),('On','A9FF75')]]
-                img([x+403,y+17,120,60],states[0],bind='kk.filter'+str(i),src_names=states,need_bind=flag)
-            else:img([x+391,y+23,138,48],'',src_bind='kk.visit'+str(i),need_bind=flag)
-            hit([x,y,550,95],mod('kk.filter',i),name,flag)
         label(76,791,680,85,'Your objective and tracked pin always show' if mode==1 else 'Tap a row to show only those pins',27,'FFDA76','l')
-        btn(766,797,400,'Show all' if mode==1 else 'Show unvisited',mod('kk.filter',mode+8))
+        btn(766,797,400,'Show all' if mode==1 else 'Show unvisited',mod('kk.filter',mode+100))
+    # One set of rows for both lists: the kinds of markers this area has (kFilters in kk_module.cpp).
+    rows_bg=[asset(chrome.slab(368,66,c)) for c in ('#33231B','#592D1C')]
+    for i in range(1,19):
+        x=56+380*((i-1)%3);y=340+74*((i-1)//3);flag='kk.fr'+str(i)
+        img([x,y,368,66],rows_bg[0],bind='kk.filter'+str(i),src_names=rows_bg,need_bind=flag)
+        img([x+12,y+8,50,50],'',src_bind='kk.fi'+str(i),need_bind=flag)
+        img([x+70,y,206,66],'',src_bind='kk.fn'+str(i),need_bind=flag)
+        img([x+280,y,80,66],'',src_bind='kk.ft'+str(i),need_bind=flag)
+        hit([x,y,368,66],mod('kk.filter',i),'Marker kind '+str(i),flag)
 
     move(mark,y_bind='mf')
     mark=len(widgets)

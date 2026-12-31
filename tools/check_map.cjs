@@ -37,15 +37,16 @@ assert.equal(M.actions.kk_zoom_out.value,2);
 console.log('Map control gates, unmapped travel, zoom and exclusive travel pulses passed.');
 
 for(const sheet of [1,2]){
- const keys=taps({'kk.keyOpen':1,'kk.sheet':sheet,'kk.worldReady':1});
- for(let i=1;i<=8;i++)assert(keys.includes('kk_filter_'+i));
+ const some=Object.fromEntries([...Array(18)].map((_,i)=>['kk.fr'+(i+1),i<11?1:0]));
+ const keys=taps({'kk.keyOpen':1,'kk.sheet':sheet,'kk.worldReady':1,...some});
+ for(let i=1;i<=18;i++)assert.equal(keys.includes('kk_filter_'+i),i<12);
  for(const id of ['kk_place','kk_world','kk_zoom_in','kk_zoom_out','kk_center','kk_track'])assert(!keys.includes(id));
- assert(keys.includes('kk_filter_'+(sheet+8)));
+ assert(keys.includes('kk_filter_'+(sheet+100)));
 }
 assert(taps({'kk.chipOn':1,'kk.hasObjective':0}).includes('kk_untrack'));
 assert(taps({}).includes('kk_areaInfo'));
 assert(!taps({'kk.keyOpen':0}).some(k=>k.startsWith('kk_filter')));
-console.log('Area visits, tracking and eight filters verified.');
+console.log('Area visits, tracking and the filters of the area verified.');
 
 for(const hunt of [0,1])for(const card of [0,1]){
  const acts=taps({'kk.hunt':hunt,'kk.card':card,'kk.worldReady':1}).map(a=>M.actions[a]?.action);

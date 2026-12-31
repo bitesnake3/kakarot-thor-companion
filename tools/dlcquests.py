@@ -16,10 +16,13 @@ for key,_,_,_,level,title,summary,_,_,dlc,kind in d['quests'].values():
 quests.sort()
 out=['// Generated with tools/dlcquests.py. Story, substory, id, title, summary, level.','static const AwayQuest awayQuests[]={']
 out+=['{%d,%d,%s,%s,%s,%d},'%(s,b,q(k),q(t),q(m),l) for s,b,k,t,m,l in quests]
+# The place a line with <var 1> leaves open, read from the running game: {"quest|step": [row]}.
+places=json.loads(Path('build/dlc_places.json').read_text())
 out+=['};','static const Phase awayPhases[]={']
 count=0
 for key in sorted(keep):
     for no,title,body,*_ in sorted(d['phases'].get(key,[])):
+        if places.get(f'{key}|{no}') and body:body+='~'+places[f'{key}|{no}'][0]
         if title or body:out.append('{%s,%s,%s,%d},'%(q(key),q(title),q(body),no));count+=1
 out.append('};')
 # Items to bring and advertised rewards: build/dlc_loot.json, read with build/party/rq.py in every story.

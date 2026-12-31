@@ -4,6 +4,10 @@ import json, struct
 exec(Path("tools/skilltree.py").read_text().split("pas=")[0])
 def string(v):
     return bytes.fromhex(v)[4:-1].decode('ascii') if v else ''
+def first(v):
+    b=bytes.fromhex(v) if v else b''
+    if len(b)<8 or not struct.unpack('<I',b[:4])[0]:return ''
+    return b[8:7+struct.unpack('<I',b[4:8])[0]].decode('ascii')
 def q(v):
     return json.dumps(v)
 def seq(values):
@@ -21,6 +25,8 @@ for f in sorted(Path('build/map-art').glob('QuestPhaseParam_*.uasset')):
     for v in rows(f.stem).values():
         title=string(v['phase_title_id'])
         body=string(v['phase_message_id'])
+        place=first(v['phase_message_parameter_id'])   # what a line with <var 1> leaves open
+        if place and body:body+='~'+place
         if title or body:lines.append(seq([q(key),q(title),q(body),str(v['phase_no'])])+',')
 lines.append('};')
 faces='- Gok00 Ghn00 Vgt00 Krr00 Pcl00 Trk02 Tsh00 Gtn00 Trk01 Chi00 Vdl00 A1800 Mbo00 Lnc00 Coz00 Par00 Kme00 Kki00 Bbl00 Gld00 Rcm00 Brt00 Jes00 Gny00 Cui00 Zbn01 Ddr01 Apr00 Frz03 Kcl00 Cel02 Cej00 Spp00 Ymu00 Pui00 Ykn00 Dbl00 Brm00 Brf00 Plf00 Shu00 Mai00 A1600 Bbd00 Tpp00 A1900 A2000 A0800 Sbm00 Arl00 Snb00 Gac00 Mpp00 Krn00 God00 Dnd00 Kbt00 Kbk00 Kym00 Srn00 Prg00 Mrs01 Ymc00 Oln00 Mst00 Wta00 Okg00 Cdv00 Msn00 Fbb00 Nam00 Yjr00 Rdt00 Npa00 Mrn00 Bee00 Bra00 Upa00 Sno00 Nil00 Geg00 A1700 Brs00 Wis00 Bnw00'.split()

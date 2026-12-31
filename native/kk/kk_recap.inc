@@ -55,7 +55,7 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor,int ally0=-1,in
     if(same)actor=r.actor;
     // Once it is up it stays its time, whatever the story does next: a scene, another leader, another area.
     const bool keep=r.show&&(!save||save==r.save);
-    if(keep){save=r.save;actor=r.actor;r.held|=world!=r.world||U(I(h,"fight.hero"))!=r.hero||I(h,"kk.scene")==1;}
+    if(keep){save=r.save;actor=r.actor;r.held|=world!=r.world||U(I(h,"fight.hero"))!=r.hero||(I(h,"kk.scene")==1&&I(h,"kk.after")!=1);}
     else if(!world||world!=r.world||save!=r.save||actor!=r.actor||(!same&&F(h,"fight.hp")<=0)){
         r={};r.world=world;r.save=save;r.actor=actor;
         if(page=="victory")nav=1;
@@ -115,7 +115,8 @@ void Recap(Instance& s,const game::Mem& m,game::U save,int actor,int ally0=-1,in
     }
     PubI(h,"kk.nav",nav);
     if(!r.show)return;
-    PubI(h,"kk.vHold",1);
+    // With a scene to follow the Map stays away: from the fight to this page, and from here to the scene.
+    PubI(h,"kk.vHold",r.opened||page=="victory"||I(h,"kk.after")!=1);
     const double age=double(std::chrono::duration_cast<std::chrono::milliseconds>(now-r.since).count());
     // The game hands out EXP first and Z Orbs and items a moment later: keep looking for a while. After that
     // new ones are finds from the field.

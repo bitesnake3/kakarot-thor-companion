@@ -71,6 +71,7 @@ void Log(const EdenDsmodHostApi* host, uint32_t level, const std::string& msg) {
 #include "kk_points.inc"
 #include "kk_game.inc"
 #include "kk_areas.inc"
+#include "kk_fog.inc"
 
 // MapParam rows with a map picture (companion/field.py from MapParam numbers): row name, map key
 // (the manifest's map area), field area number, name message row.
@@ -90,7 +91,7 @@ int IconPicture(int t) {
     if(t<=30)return t-1;
     if(t>=37&&t<=47)return t+1;
     switch(t){
-        case 48:return 40;case 58:return 1;case 59:case 60:case 61:case 62:return t-1;case 63:return 69;
+        case 48:return 40;case 58:return 17;case 59:case 60:case 61:case 62:return t-1;case 63:return 69;
         case 64:return 30;case 65:return 64;case 66:return 67;case 67:return 66;
         default:return t;
     }
@@ -158,6 +159,9 @@ constexpr int kFlag = 0, kPlaces = 1, kNumPlaces = 8, kIcons = 9, kNumIcons = 96
 constexpr int kMedal = kQuests + kNumQuests, kSlots = kMedal+1;
 constexpr int64_t kNone = -1;
 // Legend groups (bit numbers): 1 your marker, 2 landmarks, 3 facilities, 4 story.
+constexpr int kFilters = 18;                        // rows of the filter list (companion/field.py)
+constexpr double kMapHeight = 936;                  // the map on the canvas
+constexpr int kPinSizes[] = {48, 62, 78, 94};       // markers grow as you zoom in (groups pins, p1..p3 in companion/field.py)
 enum Group { GFlag = 1, GPlace = 2, GIcon = 3, GQuest = 4 };
 
 struct Slot {
@@ -573,6 +577,10 @@ struct Instance {
     atlas::Frame atFrame;
     unsigned atSerial=0;std::atomic<unsigned> atShown{0};   // last World Map picture asked for, and drawn
     game::U medalSave=0;
+    fog::State fog;                                                // the covered parts of the DAIMA maps
+    Turns turns;
+    int pinSize = 0;                                               // which of kPinSizes the zoom asks for
+    std::array<int8_t,kSlots> pinAt{};                             // where each marker was drawn last
     struct Recap {
         game::U world=0,save=0,exp=0;
         unsigned cash=0;
@@ -670,8 +678,10 @@ struct Instance {
         bool loading=false;int arriving=0;     // a load is over, but the player has no control yet
         bool armed=false,soft=false;int quiet=0;float height=0;       // the player walked, then lost control with nothing else open
         bool holding=false;int talk=0,free=0,lost=0;  // a scene runs until the player has control again
+        bool after=false;int fought=0,before=0;         // a fight of the story is over and its scene has yet to start; before: from a scene into a fight
         // Who gets the buttons: the controller's own list of named inputs, each with an on/off byte.
         struct Inputs { game::U pc=0,move=0,field=0,talk=0,event=0,demo=0,menu=0,common=0,fade=0;std::vector<game::U> own;std::vector<std::pair<std::string,game::U>> all;int age=0; } in;   // own: menus, minigames, windows
+        bool beaten=false;int paused=0,pausing=0;                // 1 a fight is paused, 2 the game's menu is open
         bool cinematic=false,encounter=false;  // encounter: the camera flies to the enemies
         void Update(const game::Mem&,const game::State&,game::U,int);
     } story;
@@ -726,7 +736,12 @@ struct Instance {
     game::U visitSave=0;
     int64_t tap_seq = -2;
     bool key_open = false;
-    int hidden = 0, sheet=0, isolate=0;
+    int sheet=0;
+    // The filters list the kinds of markers this area really has, by their name in the game.
+    struct Kind { std::string key, icon; int order=0, total=0, seen=0; };
+    std::vector<Kind> kinds;
+    std::set<std::string> off;                 // switched off, in every area
+    std::string only;                          // the one kind the visits list picked
     struct Location {double x,y;int type;};
     Location pick{},track{},savedTrack{};
     bool hunting=false,hadTrack=false,offerBall=false;
@@ -813,9 +828,7 @@ bool NoFoe(const EdenDsmodHostApi* h){
     const auto shown=I(h,"fight.enemyVisibility");
     return shown==1||(shown==3&&I(h,"fight.count")==0&&I(h,"fight.target")==0&&F(h,"fight.enemyMax")==0);
 }
-// Records 5 to 11 are the fighters that can only support (Krillin, Tien...): the game gives them no
-// Super Attacks of their own to choose, only the two assists.
-bool HasPalette(int record){return record>=0&&(record<5||record>=12);}
+bool HasPalette(int record);   // kk_quick.inc
 // The fighter whose pages are shown: 0 the leader, 1 and 2 the supports. The choice outlives the support it
 // was made for (a new part of the story, an intermission), and then the leader counts, as pc.choice in party.py does.
 int Chosen(const EdenDsmodHostApi* h){
@@ -875,8 +888,8 @@ int PickMap(const std::string& row, int area, int story) {
     const std::string own = story > 0 ? "_DLC" + std::to_string(story) : "";
     for (const auto& key : {row.empty() ? row : row + own, row, field + own, std::string(field)})
         for (const auto& m : kMaps)
-            // The first 23 rows keep their exact spelling: Kame House (2) stays on the map of its islands.
-            if (!key.empty() && m.field == area && (m.key < 23 ? key == m.row && m.key != 2 : same(key, m.row))) return int(&m - kMaps);
+            // A name's spelling is the one the game happened to load first: "Area0201" or "area0201".
+            if (!key.empty() && m.field == area && same(key, m.row)) return int(&m - kMaps);
     // The game keeps some pictures under the story's number only.
     for (const auto& m : kMaps)
         if (m.field == area && std::strncmp(m.row, field, 8) == 0) return int(&m - kMaps);
@@ -1035,10 +1048,11 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         s->marks.clear();
         if (s->game.ok) {
             s->map_row = s->game.MapRow(mem);
-            s->game.Icons(mem, s->icons,s->ranges);
+            s->game.Icons(mem, game::Mem::Heap(manager)&&mem.P(manager+32)==field?manager:0, s->icons,s->ranges);
             s->game.Quests(mem, s->quests);
             auto save=world;
             for(int off:{0x170,0x1ed8,0x100})save=game::Mem::Heap(save)?mem.P(save+off):0;
+            s->fog.Read(mem,save,s->area);
             if(game::Mem::Heap(save)){
                 // ATSaveGameArea.AreaLockedStatus, EWMapAreaId 01..14.
                 uint8_t locks[14]{};
@@ -1097,10 +1111,10 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
                     s->areaQuests.swap(running);
                 }
             }
-            // Landmark pictures belong to the field maps; the game shows none on town maps.
-            if (s->map >= 0 && std::strncmp(kMaps[s->map].row, "Area", 4) == 0) {
+            // Landmark pictures: the panel of the map the game is on, a town's own one too.
+            if (s->map >= 0) {
                 const MapRow& r = kMaps[s->map];
-                s->game.Marks(mem, s->area, r.lx, r.ly, r.rx, r.ry, s->marks);
+                s->game.Marks(mem, r.lx, r.ly, r.rx, r.ry, s->marks);
             }
         }
     }
@@ -1117,7 +1131,9 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     }
     const int map = area >= 0 ? PickMap(s->map_row, area, s->story.story) : -1;
     if (area != s->area || map != s->map) {
-        s->endHunt();s->tracked=kNone;s->sheet=0;s->key_open=false;s->isolate=0;s->unvisited=false;
+        // Into a town and out again it is still the same place: what is tracked stays tracked.
+        if (area != s->area) { s->endHunt();s->tracked=kNone;s->only.clear();s->unvisited=false; }
+        s->sheet=0;s->key_open=false;s->kinds.clear();
         s->area = area;
         s->map = map;
         s->selected = kNone;
@@ -1235,9 +1251,9 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     }
     LAP("travel+arrow");
     // Follow window around the player for the default view (Recenter returns here); a town map
-    // is small, so its window is too.
+    // is small, so its window is too. Kame House is a speck in the middle of its map.
     const bool town = live && std::strncmp(kMaps[map].row, "area", 4) == 0;
-    const double r = live ? (kMaps[map].rx-kMaps[map].lx)*(town ? 0.48 : 0.39) : 280000;
+    const double r = live ? (kMaps[map].rx-kMaps[map].lx)*(!town ? 0.39 : kMaps[map].key == 2 ? 0.14 : 0.48) : 280000;
     const size_t activeRanges=live ? s->ranges.size() : 0;
     PubI(h,"kk.searchCount",activeRanges);
     for(size_t i=0;i<16;++i){
@@ -1291,6 +1307,11 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         mx=keep(mx,kMaps[map].lx+span*1.3,kMaps[map].rx-span*1.3);
         my=keep(my,-kMaps[map].ry+span*.72,-kMaps[map].ly-span*.9);
     }
+    // The island of Kame House fits into the view: keep all of it there, clear of the quest strips at the top.
+    if(live&&!s->focusing&&kMaps[map].key==2){
+        const double ix=45200,iy=71900,w=.75*std::clamp((9000-std::hypot(mx-ix,my-iy))/4000,0.,1.);
+        mx+=(ix-mx)*w;my+=(iy+span*.22-my)*w;
+    }
     PubF(h,"kk.vx0",mx-span);PubF(h,"kk.vx1",mx+span);
     PubF(h,"kk.vy0",my-span);PubF(h,"kk.vy1",my+span);
 
@@ -1314,7 +1335,16 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     int types[kSlots]{};
     types[kFlag]=-1;
     for(int p=kPlaces;p<kIcons;++p)types[p]=-2;
-    if (s->has_flag && s->flag_map == map) {
+    auto inside=[&](double x,double y){
+        const auto& b=kMaps[map];
+        return !town||(x>=b.lx&&x<=b.rx&&y>=b.ly&&y<=b.ry);
+    };
+    // Outside a town's own map only what the player is after: the tracked marker, Dragon Balls on the hunt.
+    auto after=[&](double x,double y,int type){
+        return (s->hunting&&type==28)||(s->tracked>=0&&s->track.type==type&&std::hypot(s->track.x-x,s->track.y-y)<500);
+    };
+    if (live && s->has_flag && s->flag_map>=0 && kMaps[s->flag_map].field == kMaps[map].field &&
+        (inside(s->flag_x,s->flag_y) || after(s->flag_x,s->flag_y,-1))) {
         slots[kFlag] = {true, s->flag_x, s->flag_y, GFlag, "module:kk:x:Micon28:=64,64",
                         "Minimap_Mapicon_Player_Navi", area_row};
     }
@@ -1335,22 +1365,24 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     for (size_t i = 0; i < s->marks.size() && i < size_t(kNumPlaces) && live; ++i) {
         const auto& mk = s->marks[i];
         char key[160];
-        std::snprintf(key, sizeof key, "module:kk:Q:256:%d:kk:x:%s:=%d,%d", int(std::lround(extent / 1e4)),
+        std::snprintf(key, sizeof key, "module:kk:Q:256:%d:kk:x:%s:=%d,%d", town ? 100 : int(std::lround(extent / 1e4)),
                       mk.tex.c_str(), int(std::lround(mk.w)), int(std::lround(mk.h)));
+        if(s->fog.Covered(mk.x,mk.y,kMaps[map].lx,kMaps[map].ly,kMaps[map].rx,kMaps[map].ry))continue;
         slots[size_t(kPlaces) + i] = {true, mk.x, mk.y, GPlace, key, place_name(mk.x, mk.y), area_row};
     }
     for (size_t i = 0; i < s->icons.size() && i < size_t(kNumIcons) && live; ++i) {
         const auto& ic = s->icons[i];
         const auto& bounds=kMaps[map];
-        if(town && (ic.x<bounds.lx || ic.x>bounds.rx || ic.y<bounds.ly || ic.y>bounds.ry)) continue;
+        if(!inside(ic.x,ic.y)&&!after(ic.x,ic.y,ic.type)) continue;
+        if(s->fog.Covered(ic.x,ic.y,bounds.lx,bounds.ly,bounds.rx,bounds.ry))continue;
         types[kIcons+i]=ic.type;
         const char* row = IconName(ic.type);
-        slots[size_t(kIcons) + i] = {true, ic.x, ic.y, GIcon, MiconKey(IconPicture(ic.type), 42), row ? row : "", area_row};
+        slots[size_t(kIcons) + i] = {true, ic.x, ic.y, GIcon, MiconKey(IconPicture(ic.type), 80), row ? row : "", area_row};
     }
     for (size_t i = 0; i < s->quests.size() && i < size_t(kNumQuests) && live; ++i) {
         const auto& q = s->quests[i];
         types[kQuests+i]=q.main?24:26;
-        slots[size_t(kQuests) + i] = {true, q.x, q.y, GQuest, MiconKey(q.main ? 23 : 25, 72),
+        slots[size_t(kQuests) + i] = {true, q.x, q.y, GQuest, MiconKey(q.main ? 23 : 25, 80),
                                       q.main ? "Minimap_Mapicon_MainQuest" : "Minimap_Mapicon_SubQuest", area_row};
     }
     if(live&&s->track.type>=atlas::medalType&&s->tracked>=0){
@@ -1488,7 +1520,17 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         }
     };
     LAP("slots");
-    int totals[9]{},seen[9]{};
+    constexpr const char* kLand="@Landmarks";
+    auto kind=[&](int i)->std::string{
+        const int type=types[i];
+        if(type==-1||type==24)return "";       // your marker and the main story always show
+        if(type==-2)return kLand;
+        if(type==57)return "@Main game";       // the game's words are too long for a row
+        return slots[size_t(i)].title.empty()?"@Other places":slots[size_t(i)].title;
+    };
+    // The list keeps its order while it is open, so a row never moves under your finger.
+    if(!s->key_open)s->kinds.clear();
+    else for(auto& k:s->kinds)k.total=k.seen=0;
     if(s->community.save&&s->visitSave!=s->community.save){
         s->visited.clear();s->visitSave=s->community.save;
     }
@@ -1498,22 +1540,65 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
         const int type=types[i],g=category(type);
         bool found=false;
         if(sl.on && g){
-            ++totals[g];
+            const auto name=kind(i);
+            auto row=std::find_if(s->kinds.begin(),s->kinds.end(),[&](auto& k){return k.key==name;});
+            if(!name.empty()&&row==s->kinds.end()&&s->kinds.size()<size_t(kFilters)){
+                s->kinds.push_back({name,type==-2?MiconKey(3,50):type>=atlas::medalType?std::string(atlas::medalIcon)+":=50,50":MiconKey(IconPicture(type),50),
+                                    type==26?0:type==-2?1000:type});
+                row=std::prev(s->kinds.end());
+            }
+            if(!name.empty()&&row!=s->kinds.end())++row->total;else row=s->kinds.end();
             for(auto& v:visits)if(v.type==type&&std::hypot(v.x-sl.x,v.y-sl.y)<500){found=true;break;}
             if(!found&&live&&std::hypot(sl.x-px,sl.y-py)<=1828.8&&visits.size()<2048){
                 visits.push_back({sl.x,sl.y,type});found=true;
             }
-            if(found)++seen[g];
+            if(found&&row!=s->kinds.end())++row->seen;
         }
-        bool visible=s->isolate?s->isolate==g:!(s->hidden&(1<<g));
+        const auto name=sl.on&&g?kind(i):std::string();
+        bool visible=s->only.empty()?!s->off.count(name):s->only==name;
         bool shown=sl.on&&(s->hunting?type==28:(!g||type==24||s->tracked==i||s->selected==i||(visible&&(!s->unvisited||!found))));
         s->shown[i]={sl.x,sl.y,shown?type:0};
-        const std::string k = "kk.m" + std::to_string(i);
-        PubF(h, k + ".x", sl.x);
-        PubF(h, k + ".y", -sl.y);
-        PubT(h, k + ".pin", shown && sl.group != GPlace ? sl.icon : "");
-        PubT(h, k + ".place", shown && sl.group == GPlace ? sl.icon : "");
-        PubI(h, k + ".kind", shown ? sl.group : -1);
+    }
+    if(!s->key_open)std::stable_sort(s->kinds.begin(),s->kinds.end(),[](auto& x,auto& y){return x.order<y.order;});
+    // Markers on top of each other take turns. The one you picked or follow stays.
+    {
+        const double wide=std::max(1.,s->focusing?2*half:2*span);
+        const double px=kMapHeight/wide*std::clamp(F(h,"@view_zoom:kk_map",1),.45,4.5);   // canvas pixels per cm
+        // Larger when closer. A little slack, so a size does not flicker between two while you pinch.
+        const double home=live&&kMaps[map].key==2?2.1*r:r;   // its default view is a close one already
+        const double want=48*std::pow(std::max(1.,2*home/wide*std::clamp(F(h,"@view_zoom:kk_map",1),.45,4.5)),.62);
+        while(s->pinSize<3&&want>(kPinSizes[s->pinSize]+kPinSizes[s->pinSize+1])/2.+2)++s->pinSize;
+        while(s->pinSize>0&&want<(kPinSizes[s->pinSize]+kPinSizes[s->pinSize-1])/2.-2)--s->pinSize;
+        const int pin=kPinSizes[s->pinSize];
+        auto on=[&](int i){return s->shown[i].type&&slots[i].group!=GPlace;};
+        s->turns.Sort(kSlots,on,
+            [&](int i,int j){return std::hypot(slots[i].x-slots[j].x,slots[i].y-slots[j].y)*px<pin*.46;},
+            [&](int i){return i==kFlag||s->tracked==i||s->selected==i;});
+        const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        for(int i=0;i<kSlots;++i){
+            const Slot& sl=slots[i];
+            const std::string k = "kk.m" + std::to_string(i);
+            const bool shown=s->shown[i].type!=0;
+            const int level=on(i)?s->turns.Level(i,now):8;
+            PubF(h, k + ".x", sl.x);
+            PubF(h, k + ".y", -sl.y);
+            // One you stand on stays small, so your arrow shows around it.
+            const int at=std::hypot(sl.x-s->good_x,sl.y-s->good_y)*px<pin*.55?0:s->pinSize;
+            if(s->pinAt[size_t(i)]!=at){
+                PubT(h,s->pinAt[size_t(i)]?k+".p"+std::to_string(s->pinAt[size_t(i)]):k+".pin","");
+                s->pinAt[size_t(i)]=int8_t(at);
+            }
+            PubT(h, at?k+".p"+std::to_string(at):k + ".pin", !shown || sl.group == GPlace || !level ? "" :
+                 level==8 ? sl.icon : "module:kk:f:"+std::to_string(level)+":"+sl.icon.substr(7));
+            PubT(h, k + ".place", shown && sl.group == GPlace ? sl.icon : "");
+            PubI(h, k + ".kind", shown && level ? sl.group : -1);
+        }
+        std::string cover[2];
+        s->fog.Keys(cover);
+        for(int i=0;i<2;++i)PubT(h,"kk.fog"+std::to_string(i),live?cover[i]:"");
+        PubF(h,"kk.fogX",live?(kMaps[map].lx+kMaps[map].rx)/2:0);
+        PubF(h,"kk.fogY",live?-(kMaps[map].ly+kMaps[map].ry)/2:0);
+        for(int kind:{71,85})PubI(h,"kk.fog"+std::to_string(kind),live&&s->fog.kind==kind?1:-1);
     }
     LAP("markers");
     // Straight-line distance, in steps that keep the number of distinct text pictures low.
@@ -1536,7 +1621,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     if(s->focusing&&!s->focusedLast)s->pulses=64;
     s->focusedLast=s->focusing;
     if(s->pulses)--s->pulses;
-    PubT(h,"kk.ringSrc",(s->focusing||s->hunting)&&s->pulses?"module:kk:ring"+std::to_string(std::abs((s->pulses/4)%8-4)):"module:kk:ring");
+    PubT(h,"kk.ringSrc","module:kk:ring:"+std::to_string(focus>=0?s->pinAt[size_t(focus)]:0)+":"+std::to_string((s->focusing||s->hunting)&&s->pulses?std::abs((s->pulses/4)%8-4):0));
     PubF(h, "kk.ring.x", fs ? fs->x : 0);
     PubF(h, "kk.ring.y", fs ? -fs->y : 0);
 
@@ -1584,16 +1669,25 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
     PubI(h, "kk.toastOn", s->toast_ticks > 0 && !chip && s->alerts.offer<=0 ? 1 : 0);
     PubI(h, "kk.gameMap", s->game.ok ? 1 : 0);
     int enabled=0;
-    for(int i=1;i<=8;++i){
-        auto k=std::to_string(i);
-        bool on=s->isolate?s->isolate==i:!(s->hidden&(1<<i));
+    for(int i=0;i<kFilters;++i){
+        const auto k=std::to_string(i+1);
+        const bool here=live&&size_t(i)<s->kinds.size();
+        const bool on=here&&(s->only.empty()?!s->off.count(s->kinds[size_t(i)].key):s->only==s->kinds[size_t(i)].key);
         enabled+=on;
+        const bool open=here&&s->key_open&&!card;
+        PubI(h,"kk.fr"+k,open);
+        if(!open)continue;
+        const auto& row=s->kinds[size_t(i)];
+        const char* ink=on?"FFF4DF":"A8948A";
         PubI(h,"kk.filter"+k,on);
-        PubT(h,"kk.visit"+k,Text(138,48,28,'c',totals[i]&&seen[i]==totals[i]?"AEFF77":"FFDA57","-",
-            std::to_string(seen[i])+" / "+std::to_string(totals[i])));
+        PubT(h,"kk.fi"+k,row.icon);
+        PubT(h,"kk.fn"+k,row.key[0]=='@'?Text(206,66,25,'l',ink,"-",row.key.substr(1)):Msg(206,66,25,'l',ink,"-",row.key));
+        PubT(h,"kk.ft"+k,s->sheet==1?Text(80,66,25,'c',on?"A9FF75":"CEAA92","-",on?"On":"Off"):
+            Text(80,66,24,'c',row.total&&row.seen==row.total?"AEFF77":"FFDA57","-",std::to_string(row.seen)+"/"+std::to_string(row.total)));
     }
+    const int kindsHere=int(s->kinds.size());
     PubI(h,"kk.sheet",s->key_open?s->sheet:0);
-    PubT(h,"kk.filterTitle",Text(366,94,33,'c',"FFF1D1","-",s->unvisited?"Unvisited":enabled==8?"Filters":"Filters   "+std::to_string(enabled)+" / 8"));
+    PubT(h,"kk.filterTitle",Text(366,94,33,'c',"FFF1D1","-",s->unvisited?"Unvisited":enabled==kindsHere?"Filters":"Filters   "+std::to_string(enabled)+" / "+std::to_string(kindsHere)));
 
 }
 
@@ -1797,13 +1891,14 @@ EdenDsmodBool OnAction(void* p, const char* action, int64_t arg) {
         s->endHunt();s->key_open=!s->key_open;s->sheet=a=="kk.key"?1:2;
         s->selected=kNone;s->placing=false;s->toast_ticks=0;
     } else if(a=="kk.filter"&&s->key_open){
-        if(arg==9){s->hidden=s->isolate=0;s->unvisited=false;s->key_open=false;}
-        else if(arg==10){s->hidden=s->isolate=0;s->unvisited=true;s->key_open=false;}
-        else if(arg>=1&&arg<=8){
-            if(s->sheet==2){s->isolate=int(arg);s->unvisited=false;s->key_open=false;}
+        if(arg==101||arg==102){s->off.clear();s->only.clear();s->unvisited=arg==102;s->key_open=false;}
+        else if(arg>=1&&size_t(arg)<=s->kinds.size()){
+            const auto key=s->kinds[size_t(arg-1)].key;
+            if(s->sheet==2){s->only=key;s->unvisited=false;s->key_open=false;}
             else{
-                if(s->isolate)s->hidden=510^(1<<s->isolate);
-                s->isolate=0;s->unvisited=false;s->hidden^=1<<arg;
+                if(!s->only.empty())for(auto& k:s->kinds)if(k.key!=s->only)s->off.insert(k.key);
+                s->only.clear();s->unvisited=false;
+                if(!s->off.erase(key))s->off.insert(key);
             }
         }else return EDEN_DSMOD_FALSE;
     } else if(a=="kk.listFold"){
@@ -1850,14 +1945,15 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
         sink(receiver,n,n,px.data(),px.size());
         return EDEN_DSMOD_TRUE;
     }
-    if (k == "kk:ring" || (k.size()==8 && k.substr(0,7)=="kk:ring" && k[7]>='0'&&k[7]<='4')) {  // the companion's own selection ring (no game art)
-        const int n = 104;
+    if (int at=0,beat=0; std::sscanf(k.c_str(),"kk:ring:%d:%d",&at,&beat)==2 && at>=0 && at<4 && beat>=0 && beat<=4) {  // the companion's own selection ring (no game art)
+        const int n = 150;
+        const double edgeAt = std::min(n / 2.0, 52 + 8.0 * at);
         std::vector<uint8_t> px(size_t(n) * n * 4, 0);
         for (int y = 0; y < n; ++y)
             for (int x = 0; x < n; ++x) {
                 const double d = std::hypot(x + .5 - n / 2.0, y + .5 - n / 2.0);
-                const double edge = std::clamp(n / 2.0 - 3 - d + .5, 0.0, 1.0);
-                const double line = std::clamp(2.5 - std::fabs(d - (n / 2.0 - 5 - (k.size()==8?(k[7]-'0')*4:0))), 0.0, 1.0);
+                const double edge = std::clamp(edgeAt - 3 - d + .5, 0.0, 1.0);
+                const double line = std::clamp(2.5 - std::fabs(d - (edgeAt - 5 - beat * 4)), 0.0, 1.0);
                 uint8_t* o = &px[(size_t(y) * n + x) * 4];
                 const double a = std::max(line * .82, edge * .27);
                 o[0] = 255; o[1] = uint8_t(181 + line * 66); o[2] = uint8_t(33 + line * 145);
@@ -1866,6 +1962,8 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
         sink(receiver, n, n, px.data(), px.size());
         return EDEN_DSMOD_TRUE;
     }
+    int fade=8;
+    if(k.rfind("kk:f:",0)==0&&k.size()>7&&k[5]>='1'&&k[5]<='8'){fade=k[5]-'0';k="kk:"+k.substr(k.compare(7,3,"kk:")==0?10:7);}
     std::lock_guard lock(s->mu);
     if (host) s->CopyHost(host);  // the reader below goes through this copy
     s->EnsureOpen();
@@ -1874,6 +1972,8 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
         if(!touch::draw(s->lib,k,img))return EDEN_DSMOD_FALSE;
     }else if(k.rfind("kk:p:",0)==0||k.rfind("kk:cn:",0)==0){
         if(!look::draw(s->lib,k,img))return EDEN_DSMOD_FALSE;
+    }else if(k.rfind("kk:fog:",0)==0){
+        if(!fog::Draw(s->lib,k,img))return EDEN_DSMOD_FALSE;
     }else if(k.rfind("kk:atlas:",0)==0){
         if(!atlas::Paint{s->lib,img}.draw(s->atFrame))return EDEN_DSMOD_FALSE;
     }else if (!(k.rfind("kk:story:",0)==0?StoryLogo(s->lib,k,img):k.rfind("kk:ball:",0)==0?BallImage(s->lib,k,img):progress::Draw(s->lib,k,img)) || img.Empty()) {
@@ -1885,7 +1985,9 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
 #ifdef KK_PROBE
     if(arrow&&ProbeFile("kk-slowarrow").good())std::this_thread::sleep_for(std::chrono::milliseconds(150));
 #endif
+    if(fade<8)for(size_t i=3;i<img.rgba.size();i+=4)img.rgba[i]=uint8_t(img.rgba[i]*fade/8);
     sink(receiver, uint32_t(img.w), uint32_t(img.h), img.rgba.data(), img.rgba.size());
+    if(k.rfind("kk:fog:",0)==0)s->fog.Loaded(k);
     if(k.rfind("kk:atlas:",0)==0)s->atShown=unsigned(std::atoi(k.c_str()+9));
     if(arrow)s->arrowLoads[size_t(std::atoi(k.c_str()+sizeof(kArrow)-1)/5%72)]++;
     return EDEN_DSMOD_TRUE;

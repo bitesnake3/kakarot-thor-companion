@@ -692,7 +692,7 @@ void Loadout(const game::Mem& m, Instance& s) {
             game::U pair=0;if(who>=0)m.Read(records+0x100+who*0x300+0xe0+8*j,pair);
             assists|=pair!=0;publish("rwS"+std::to_string(j),name(pair,false),288,60,28);
         }
-        PubI(h,"kk.own",own);PubI(h,"kk.formsM",own&&forms);
+        PubI(h,"kk.own",own);PubI(h,"kk.formsM",own&&forms);PubI(h,"kk.formsNo",!own||(!forms&&!CanTransform(who)));
         // A story with a single fighter: nobody to support.
         PubI(h,"kk.assists",assists);
     }

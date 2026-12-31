@@ -53,6 +53,10 @@ def ribbon():
 
 
 def install(pages, asset, calc):
+    # The game is paused, or its menu is open: the page stays, greyed out, and takes no touches.
+    from PIL import Image
+    shade = asset(Image.new('RGBA',(8,8),(38,34,35,190)))
+    calc('game.held', 'game.loaded && kk.paused > 0')
     # A save can be populated at the title screen. Require the live character
     # and its HUD in this world, or an independently validated map or battle.
     # In the opening cinematic the HUD already holds a level-one Goku in
@@ -71,7 +75,7 @@ def install(pages, asset, calc):
             w['need_bind'] = calc('loaded.'+need, 'game.loaded && '+need) if need else 'game.loaded'
             if isinstance(w.get('scroll'),dict):  # its bar is drawn above everything, this screen too
                 show=w['scroll']['show_bind']
-                w['scroll']=dict(w['scroll'],show_bind=calc('loaded.'+show,'game.loaded && '+show))
+                w['scroll']=dict(w['scroll'],show_bind=calc('free.'+show,'game.loaded && kk.paused == 0 && '+show))
         def layer(rect, src, **options):
             image(ws, rect, src, need_bind='!game.loaded', **options)
         layer((0,0,1240,1080), background)
@@ -84,3 +88,12 @@ def install(pages, asset, calc):
         for i in range(7):
             # The seven Dragon Balls from the game's own files, picked by the module for every wait.
             layer((212+120*i,914,96,96), f'module:kk:ball:{i}:1:96', src_bind='kk.waitBall'+str(i), y_bind='ml'+str(i))
+        def held(rect, src, **options):
+            image(ws, rect, src, need_bind='game.held', **options)
+        held((0,0,1240,1080), shade, input_block=True)
+        held((200,290,840,300), 'module:kk:pause:840:300', hide_bind='kk.paused', keep_min=1, keep_max=2)
+        held((130,290,980,300), 'module:kk:pause:980:300:1', hide_bind='kk.paused', keep_min=3, keep_max=3)
+        held((0,622,1240,122), strip)
+        held((160,633,920,100), text(920,100,46,'Unpause on the top screen to continue', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=1, keep_max=1)
+        held((160,633,920,100), text(920,100,46,'Close the menu on the top screen to continue', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=2, keep_max=2)
+        held((160,633,920,100), text(920,100,46,'Choose what to do on the top screen', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=3, keep_max=3)

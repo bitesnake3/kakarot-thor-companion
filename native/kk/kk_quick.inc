@@ -3,6 +3,23 @@
 bool FormNode(const progress::Node& n){
     return n.kind==2 || std::strstr(n.id,"_F_T") || std::strcmp(n.skill,"C001A_S_SKL018")==0;
 }
+// Who has the four Super Attacks and transformations to choose. The save keeps four attacks for everybody, but
+// the game's own Skill Palette gives those who can only support just the two assists. Compared there with
+// every fighter of the main story, the DAIMA stories, Trunks' story, the 23rd tournament and the next journey.
+bool HasPalette(int record){
+    switch(record){
+        case 3:case 4:case 5:case 6:case 9:case 10:case 11:return false;   // Krillin Yamcha Tien Chiaotzu Trunks(Kid) 18 Goten
+    }
+    if(record<14)return record>=0;
+    for(auto& n:progress::nodes)if(n.actor==record)
+        for(const char* code:{"C076","C108","C114","C121","C123"})if(!std::strncmp(n.skill,code,4))return false;
+    return true;
+}
+// Some never transform: the game shows no such tab for them.
+bool CanTransform(int record){
+    for(auto& n:progress::nodes)if(n.actor==record&&FormNode(n))return true;
+    return false;
+}
 void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,int ally1){
     using namespace progress;
     auto h=m.h;

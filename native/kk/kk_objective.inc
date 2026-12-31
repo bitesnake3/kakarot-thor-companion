@@ -9,9 +9,16 @@ struct QuestList {
 QuestList ReadQuestList(const game::Mem& m,game::U save,int story,bool side){
     QuestList q;
     if(!game::Mem::Heap(save))return q;
-    const game::U at=save+0x50898+0x370+(story<=0?0:story<=3?0x100:0x100*game::U(story-2))+(side?0x80:0);
+    game::U at=save+0x50898+0x370+(story<=0?0:story<=3?0x100:0x100*game::U(story-2))+(side?0x80:0);
     auto name=[&](game::U a){auto v=progress::Name(m,m.P(a));return v=="None"||v=="?"?std::string():v;};
     q.id=name(at+0x40);
+    // The DAIMA stories keep theirs in a map instead: +0xa70 main, +0xac0 side, DLC_Story_NN -> the same record.
+    if(q.id.empty()&&story>0){
+        char want[24];
+        std::snprintf(want,sizeof want,"DLC_Story_%02d",story);
+        const auto map=save+0x50898+(side?0xac0:0xa70),list=m.P(map);const unsigned n=m.D(map+8);
+        if(game::Mem::Heap(list)&&n<=16)for(unsigned i=0;i<n;++i)if(name(list+0x90*i)==want){at=list+0x90*i+8;q.id=name(at+0x40);break;}
+    }
     if(q.id.empty())return q;
     q.title=name(at+4);q.text=name(at+0xc);
     const auto list=m.P(at+0x60);const unsigned n=m.D(at+0x68);
@@ -31,6 +38,51 @@ QuestList PinnedList(const Instance& s){
     if(s.story.story)for(auto& g:progress::awayGoals)add(g);
     else for(auto& g:progress::goals)add(g);
     return q;
+}
+// When the save has no such record, which happens in the DAIMA stories: the side quest that runs, from the
+// save's own list of quests and steps (save+0x508a8, 0x48 each), with the words of that step.
+QuestList RunningSide(const game::Mem& m,game::U save,int story){
+    QuestList q;
+    if(story<=0||!game::Mem::Heap(save))return q;
+    const auto list=m.P(save+0x508a8);const unsigned n=m.D(save+0x508b0);
+    if(!game::Mem::Heap(list)||n>256||n>m.D(save+0x508b4))return q;
+    static std::map<game::U,std::string> names;
+    int step=-1;
+    for(unsigned i=0;i<n;++i){
+        const auto key=m.P(list+0x48*i);
+        if(!unsigned(key))continue;
+        auto& name=names[key];
+        if(name.empty())name=progress::Name(m,key);
+        if(name.rfind("Sub_",0)!=0)continue;
+        for(auto& a:progress::awayQuests)if(a.story==story&&name==a.id){q.id=name;q.title=a.title;step=int(m.D(list+0x48*i+8));}
+    }
+    int from=-1,goal=-1;
+    for(auto& p:progress::awayPhases)if(q.id==p.id&&p.phase<=step&&p.phase>from){from=p.phase;q.text=p.body;}
+    if(from<0)return {};                                            // not under way yet
+    for(auto& g:progress::awayGoals)if(q.id==g.id&&g.phase>=from&&g.phase<=step)goal=std::max(goal,int(g.phase));
+    for(auto& g:progress::awayGoals)if(q.lines.size()<4&&q.id==g.id&&g.phase==goal)q.lines.push_back({g.item,-1,g.num});
+    return q;
+}
+// Some lines leave a place open ("Head toward <var 1> on the World Map!"). The save has the line only, the
+// quest tables know the place that goes with this step.
+std::string WithPlace(const game::Mem& m,game::U save,int story,const std::string& id,const std::string& row){
+    if(row.empty()||row.find('~')!=std::string::npos)return row;
+    int step=-1;bool looked=false;std::string found;int from=-1;
+    auto look=[&](const progress::Phase& p){
+        if(id!=p.id)return;
+        const std::string body=p.body;
+        if(body.size()<=row.size()||body[row.size()]!='~'||body.compare(0,row.size(),row))return;
+        if(!looked&&game::Mem::Heap(save)){
+            looked=true;
+            const auto list=m.P(save+0x508a8);const unsigned n=m.D(save+0x508b0);
+            if(game::Mem::Heap(list)&&n<=256)for(unsigned i=0;i<n;++i)
+                if(progress::Name(m,m.P(list+0x48*i))==id){step=int(m.D(list+0x48*i+8));break;}
+        }
+        if(found.empty()||(p.phase<=step&&p.phase>from)){found=body;from=p.phase;}
+    };
+    if(story)for(auto& p:progress::awayPhases)look(p);
+    else for(auto& p:progress::phases)look(p);
+    return found.empty()?row:found;
 }
 // The bag knows ordinary items at once; the panel knows the rest ("3/6").
 void FreshCounts(Instance& s,const game::Mem& m,QuestList& q,game::U panel,bool side){
@@ -84,7 +136,9 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
     bool sub=pinned&&pin.sub&&!pin.caption.empty();
     // Side quest: a blue strip of its own under the main objective, or the only one.
     QuestList side=viewing?ReadQuestList(m,pin.save,s.story.story,true):QuestList{};
+    if(viewing&&side.id.empty())side=RunningSide(m,pin.save,s.story.story);
     if(!side.id.empty()&&side.text.empty())side.text=side.title;
+    side.text=WithPlace(m,pin.save,s.story.story,side.id,side.text);
     const bool other=pinned&&pin.sub&&pin.id!=side.id;   // the player pinned another one: that one stays
     if(other)side=PinnedList(s);
     if(side.text.empty())side={};
@@ -96,7 +150,7 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
     FreshCounts(s,m,list,other?0:s.objectiveRef.ptr,!side.id.empty());
     const int rows=int(list.lines.size()),open=s.listFold?0:rows;
     PubI(h,"kk.sideOn",both);
-    PubT(h,"kk.sideText",both?Msg(1040,60,33,'l',"FFF5DD","-",side.text):"");
+    PubT(h,"kk.sideText",both?Msg(1040,60,33,'q',"FFF5DD","-",side.text):"");
     PubI(h,"kk.listFold",rows?s.listFold?2:1:0);
     PubI(h,"kk.listRows",open);PubI(h,"kk.listBlue",!side.id.empty());
     PubI(h,"kk.listY",both?72:0);
@@ -141,5 +195,5 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
 #endif
     PubI(h,"kk.hasObjective",show);
     int w=pinned&&!amount.empty()?770:1040;
-    PubT(h,"kk.mapObjective",!show?"":alone?Msg(w,60,33,'l',"FFF5DD","-",side.text):sub||objective.empty()?Msg(w,60,33,'l',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",objective));
+    PubT(h,"kk.mapObjective",!show?"":alone?Msg(w,60,33,'q',"FFF5DD","-",side.text):sub||objective.empty()?Msg(w,60,33,'q',"FFF5DD","-",pin.caption):Text(w,60,35,'q',"FFF5DD","s210C04",objective));
 }

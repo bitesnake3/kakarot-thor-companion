@@ -425,6 +425,12 @@ bool Draw(kk::Library& lib,const string& key,kk::Image& img){
         }
         return true;
     }
+    if(key.rfind("kk:pause:",0)==0){   // the lettering of the game's own pause screen
+        int w=0,h=0,over=0;
+        if(std::sscanf(key.c_str()+9,"%d:%d:%d",&w,&h,&over)<2||w<64||w>1240||h<32||h>512)return false;
+        const string box=to_string(w)+":"+to_string(h);
+        return lib.Load(string("kk:x:Lang_")+(over?"Gameover":"Pause")+":="+to_string(w)+","+to_string(h),img)||lib.Load("kk:t:"+box+":"+to_string(h*3/5)+":c:FFFFFF:G120803:"+(over?"Game Over":"Paused"),img);
+    }
     if(key.rfind("kk:paragraph:",0)==0){
         string text;
         bool tag=false;

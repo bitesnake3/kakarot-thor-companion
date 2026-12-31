@@ -6,16 +6,16 @@ This is an unofficial fan project. It is not affiliated with or endorsed by Band
 
 ## What it shows
 
-- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins. Search areas and nearby Dragon Balls are shown as on the game's own map, and an area goes once you have found what is in it. Campfires are shown too, which the game's own map leaves out. Your main objective and your side quest stay in view, with the items the side quest still needs. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
+- **Map**: a live map of the area with your position, quests, collectibles, shops, fishing and training spots. In a town it changes to the town's own map, and parts of the Demon World you have not uncovered yet stay covered. Tap a pin to track it with a direction arrow and a live distance, place your own marker, or filter the pins: the list has what is in your area. Search areas and nearby Dragon Balls are shown as on the game's own map, and an area goes once you have found what is in it. Campfires are shown too, which the game's own map leaves out. Your main objective and your side quest stay in view, with the items the side quest still needs. One press opens the game's own World Map, or Fast Travel in DAIMA, on the top screen.
 - **Items**: heal the leader or a support, and set the four battle shortcuts. Meals lists what your ingredients can make, with the boosts and what is missing. Go cook tracks the nearest place that makes it, and a pinned recipe keeps its shopping list on the map. Ingredients and materials show what they go into and where to get more, and gifts show who on the Community board gains most.
-- **Characters**: attacks, transformations and support attacks on one page, stats, Know-How and the whole Skill Tree, for the leader and both supports. Tap or drag to change attacks, hold to learn a skill, then equip it from the same panel.
+- **Characters**: attacks, transformations and support attacks on one page, stats, Know-How and the whole Skill Tree, for the leader and both supports. Fighters who can only be a support show their two support attacks. Tap or drag to change attacks, hold to learn a skill, then equip it from the same panel.
 - **Story**: your quests with what to do, items to bring and rewards, and the finished ones. Pin a quest to the map.
 - **Community**: all seven boards, without dragging. Tap a spot or a member, see the points and the new rank, then confirm. Tap someone on the board to see their links, who is free for them and where everyone would go, and add them from there, even from another board. Undo takes back the last change, and layouts can be compared.
 - **Battle**: opens by itself when a fight starts. The locked enemy's exact HP, and super attacks, support attacks, transformations and items as touch buttons. A burning **Z Combo** button appears when the game offers one. After a fight, also one of the story, the Victory page shows the EXP of the whole team, with a bar to the next level, and the orbs and items you got.
 
 Signs tell you when something is waiting: a blue dot for side quests here or in another area, and a red number for skills you can afford, on the Characters tab, on the fighter and on the Skill Tree button.
 
-Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and open their own travel map where the game has one. Recipes, uses and gift advice are not shown in the ones that have their own bag. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, and while a scene plays, one waiting screen is shown.
+Attacks and transformations appear only once your fighter has them, and Gotenks shows his own while he is fused. The stories sold separately have their own maps, fighters, attacks, quests, items, Z Orbs and Skill Trees here too, and open their own travel map where the game has one. Recipes, uses and gift advice are not shown in the ones that have their own bag. The trees of a few guest fighters (Gohan in Trunks' story, Prince Vegeta, Bardock's crew) are not shown. Until a save has loaded, and while a scene plays, one waiting screen is shown. When the game is paused, or its menu is open, the bottom screen greys out and takes no touches until you are back.
 
 ## Screenshots
 
@@ -23,7 +23,8 @@ Top: the game. Bottom: the companion on the second screen.
 
 <table><tr><td align="center"><img src="screenshots/map.jpg" width="330" alt="Map"><br>Map</td><td align="center"><img src="screenshots/battle.jpg" width="330" alt="Battle"><br>Battle</td></tr>
 <tr><td align="center"><img src="screenshots/world-map.jpg" width="330" alt="World Map"><br>World Map button</td><td align="center"><img src="screenshots/fast-travel.jpg" width="330" alt="Fast Travel in DAIMA"><br>Fast Travel in DAIMA</td></tr>
-<tr><td align="center"><img src="screenshots/z-combo.jpg" width="330" alt="Z Combo button"><br>Z Combo button</td><td align="center"><img src="screenshots/scene.jpg" width="330" alt="While a scene plays"><br>While a scene plays</td></tr></table>
+<tr><td align="center"><img src="screenshots/z-combo.jpg" width="330" alt="Z Combo button"><br>Z Combo button</td><td align="center"><img src="screenshots/scene.jpg" width="330" alt="While a scene plays"><br>While a scene plays</td></tr>
+<tr><td align="center"><img src="screenshots/town-map.jpg" width="330" alt="The map of a town"><br>The map of a town</td><td align="center"><img src="screenshots/paused.jpg" width="330" alt="Paused"><br>Paused</td></tr></table>
 
 The companion alone:
 
@@ -37,6 +38,7 @@ The companion alone:
 <tr><td align="center"><img src="screenshots/search-areas.jpg" width="260" alt="Search areas of a side quest"><br>Search areas of a side quest</td><td align="center"><img src="screenshots/dragon-balls.jpg" width="260" alt="Dragon Balls on the map"><br>Dragon Balls on the map</td><td align="center"><img src="screenshots/can-cook.jpg" width="260" alt="What you can cook"><br>What you can cook</td></tr>
 <tr><td align="center"><img src="screenshots/community-links.jpg" width="260" alt="The links of a member"><br>The links of a member</td><td align="center"><img src="screenshots/community-plan.jpg" width="260" alt="Where everyone would go"><br>Where everyone would go</td><td align="center"><img src="screenshots/community-active.jpg" width="260" alt="A finished link"><br>A finished link</td></tr>
 <tr><td align="center"><img src="screenshots/recipe-map.jpg" width="260" alt="A pinned recipe on the map"><br>A pinned recipe on the map</td><td align="center"><img src="screenshots/ingredients.jpg" width="260" alt="What an ingredient is used in"><br>What an ingredient is used in</td><td align="center"><img src="screenshots/materials.jpg" width="260" alt="A vehicle part"><br>A vehicle part</td></tr>
+<tr><td align="center"><img src="screenshots/support-piccolo.jpg" width="260" alt="Piccolo as a support"><br>Piccolo as a support</td></tr>
 </table>
 
 ## Requirements
@@ -46,7 +48,7 @@ The companion alone:
 - Your own copy of DRAGON BALL Z: KAKAROT (title `010051C0134F8000`) with update **1.70** (executable build ID `E99DFFA39354B6068F8E7C984C77BC84`). Other game versions are not supported.
 - Tested with the game in English only.
 
-Version 1.47.0 was tested on the Eden Duo desktop build. Version 1.46.0 has been used on an AYN Thor.
+Version 1.53.0 was tested on the Eden Duo desktop build and has been used on an AYN Thor.
 
 ## Install
 

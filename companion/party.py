@@ -181,7 +181,7 @@ class Screen:
             self.img([x+90,y+50,200,36],'',own,src_bind='kk.n.kM'+k)
             self.img([x+90,y+7,288,46],'',own,src_bind='kk.rwM'+k)
             label=self.ws.pop();self.slot([x,y,384,92],j+1,own,label)
-        self.head(466,'Transformations',None,own)
+        self.head(466,'Transformations',None,self.cond('kk.own && kk.formsNo == 0'))
         have=self.cond('kk.own && kk.formsM')
         for j,k in enumerate('XYAB'):
             x,y=446+j%2*391,516+j//2*88
@@ -190,7 +190,7 @@ class Screen:
             self.img([x+31,y+18,48,48],tex('Icon_Skill00:@200,0,100,100',48,48),self.cond(f'kk.own && kk.formsM && kk.formM{k}'))
             self.img([x+98,y+12,264,60],'',have,src_bind='kk.rfM'+k)
             label=self.ws.pop();self.slot([x,y,385,84],j+5,have,label)
-        self.txt(456,564,756,70,'New ones come with the story and the Skill Tree.',28,'FFE9C0','c',self.cond('kk.own && kk.formsM == 0'))
+        self.txt(456,564,756,70,'New ones come with the story and the Skill Tree.',28,'FFE9C0','c',self.cond('kk.own && kk.formsM == 0 && kk.formsNo == 0'))
         # Fighters who can only support have nothing else to choose: theirs is at the top.
         for top,g in ((698,self.cond('kk.own && kk.assists')),(212,self.cond('kk.own == 0'))):
             self.head(top,'Support Attacks',None,g)
