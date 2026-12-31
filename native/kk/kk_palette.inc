@@ -556,6 +556,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     }
     LAP("L recap");
     progress::Costs(s,m,held);
+    Roles(s,m);
     QuickEdit(s,m,records,lead,actorSlot("fight.ally0"),actorSlot("fight.ally1"));
     LAP("L costs+quick");
     int chosenFighter=Chosen(h);
@@ -674,7 +675,7 @@ void Loadout(const game::Mem& m, Instance& s) {
     // Attacks (+0), two Support Attacks (+0xe0) and four transformations (+0x150).
     {
         const int who=chosenFighter==1?actorSlot("fight.ally0"):chosenFighter==2?actorSlot("fight.ally1"):lead;
-        const bool own=HasPalette(who)||chosenFighter==0;
+        const bool own=HasPalette(s,m,records,who)||chosenFighter==0;
         bool forms=s.learnedForm,assists=chosenFighter!=0||(who>=0&&who<5);
         for(int j=0;j<4;++j){
             const std::string k(1,"AXYB"[j]);game::U pair=0,form=0;
@@ -693,7 +694,8 @@ void Loadout(const game::Mem& m, Instance& s) {
             assists|=pair!=0;publish("rwS"+std::to_string(j),name(pair,false),288,60,28);
         }
         PubI(h,"kk.own",own);PubI(h,"kk.formsM",own&&forms);PubI(h,"kk.formsNo",!own||(!forms&&!CanTransform(who)));
-        // A story with a single fighter: nobody to support.
+        // A story with a single fighter: nobody to support. Bardock has two moves for it all the same.
+        if(const int role=Role(s,m,records,who);role>=0&&!chosenFighter)assists=role&2;
         PubI(h,"kk.assists",assists);
     }
     // The game's own Z Combo prompt, "L + R", in the command palette (+0x6e8): visible (3) while it can be

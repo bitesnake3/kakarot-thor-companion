@@ -84,6 +84,11 @@ std::string WithPlace(const game::Mem& m,game::U save,int story,const std::strin
     else for(auto& p:progress::phases)look(p);
     return found.empty()?row:found;
 }
+// The main line of the save's record, for the Story page while the next mission has not begun.
+std::string LastObjective(const game::Mem& m,game::U save,int story){
+    const auto q=ReadQuestList(m,save,story,false);
+    return WithPlace(m,save,story,q.id,q.text);
+}
 // The bag knows ordinary items at once; the panel knows the rest ("3/6").
 void FreshCounts(Instance& s,const game::Mem& m,QuestList& q,game::U panel,bool side){
     for(size_t i=0;i<q.lines.size();++i){
@@ -128,9 +133,12 @@ void ReadObjective(Instance& s,const game::Mem& m,bool viewing,int yards) {
     std::string objective=s.objective;QuestList main;
     if(viewing&&game::Mem::Heap(pin.save)){
         main=ReadQuestList(m,pin.save,s.story.story,false);
-        const auto now=progress::Name(m,m.P(pin.save+progress::CurrentQuest(s.story.story)));
+        const auto at=pin.save+progress::CurrentQuest(s.story.story);
+        const auto now=progress::Name(m,m.P(at));
         // Seen in the main story only. In a story sold separately, no record at all proves nothing.
-        if(main.id.empty()?s.story.story==0:main.id!=now){objective.clear();main={};}
+        // Between two missions the next one waits at step 0, and the way there still belongs to the last one:
+        // "Head toward Lucca Village on the World Map!".
+        if(main.id.empty()?s.story.story==0:main.id!=now&&m.D(at+8)!=0){objective.clear();main={};}
     }
     bool pinned=viewing&&!pin.id.empty();
     bool sub=pinned&&pin.sub&&!pin.caption.empty();

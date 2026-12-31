@@ -110,14 +110,16 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
         }
         if(scene||!holding){after=false;before=0;}
         // Paused. In a fight the game's pause screen takes the buttons (UI_COMMON) from everything else; in the
-        // field its menu is the page on top. The World Map is neither.
+        // field its menu is the page on top. The World Map is neither. A menu the story opens is no page of the
+        // main menu, but takes the buttons as MENU, and a window over it as UI_COMMON.
+        const bool list=!walk&&(on(in.menu)||(paused==2&&!top&&on(in.common)&&!DirectWorldMap::Open(m,ptr(field,0x5f0))));
         // Game Over comes up in the same way, with the player at 0 HP.
         const double hp=F(m.h,"fight.hp"),most=F(m.h,"fight.hpMax");
-        if(battle&&most>0&&hp>=0&&hp<1)beaten=true;
-        else if(!known||away||walk||hp>=1)beaten=false;
-        const int stop=!known||away||scene?0:beaten&&!walk&&on(in.common)?3:holding?0:battle?!walk&&on(in.common)?1:0:top?2:0;
+        // In a fight of the story the enemy is gone by then, and the player still has the control until it is up.
+        const bool beaten=known&&!away&&most>0&&hp>=0&&hp<1&&I(m.h,"fight.hero")==I(m.h,"ue.pawn");
+        const int stop=!known||away||scene?0:beaten&&!walk&&on(in.common)?3:holding?0:battle?!walk&&on(in.common)?1:0:top||list?2:0;
         pausing=stop&&stop==paused?0:stop?pausing+1:0;
-        if(!stop||stop==2||pausing>=2)paused=stop;
+        if(!stop||(stop==2&&top)||pausing>=2)paused=stop;
         if(fight||(Mem::Heap(cls)&&m.ObjName(cls)=="ATTitleController")){holding=false;free=lost=0;}
         else if(scene){holding=true;free=lost=0;}
         else if(holding){
@@ -130,9 +132,12 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
             else free=0;
             // Never stay for good: 30 seconds without a line, a scene camera or a load. Someone can take
             // longer to read a pop-up window (UI_COMMON without the World Map), and a scene can go on after it.
-            lost=open||away?0:lost+(on(in.common)?1:4);
+            // While talk_event is on it is the story that waits: the first Community board has to be filled in there.
+            lost=open||away||on(in.event)?0:lost+(on(in.common)?1:4);
             if(free>=120||lost>=7200){holding=soft=armed=after=false;free=lost=0;}
         }
+        // A window or a menu of the story: nothing goes on before the player does something up there.
+        prompt=holding&&!away&&(on(in.common)||on(in.menu))?std::min(prompt+1,8):0;
 #ifdef KK_PROBE
         static std::string last;static std::ofstream f("kk-hold-trace.txt");
         std::string now=std::string(holding?soft?"SOFT":after?"AFTR":before?"PREP":"HOLD":"free")+" busy "+std::to_string(busy)+" cam "+camera+" cine "+std::to_string(cinematic)+" open "+std::to_string(open)+" walk "+std::to_string(walk)+" menu "+std::to_string(menu)+
@@ -157,6 +162,7 @@ void Instance::StoryScreen::Update(const game::Mem& m,const game::State& g,game:
     PubI(m.h,"kk.paused",paused);
     cinematic|=holding;
     PubI(m.h,"kk.scene",cinematic);
+    PubI(m.h,"kk.wait",cinematic?prompt>=8?2:1:0);
     PubI(m.h,"kk.storyId",story);
     PubT(m.h,"kk.storyLogo","module:kk:story:"+std::to_string(story));
 }

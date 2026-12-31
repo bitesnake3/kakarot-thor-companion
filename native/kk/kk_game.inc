@@ -66,7 +66,7 @@ struct State {
     U k_manager=0;Ref manager{-1,0};
     U k_community=0;Ref community{-1,0};
     U k_command=0; Ref command{-1,0};
-    Ref treeTable{-1,0};
+    Ref treeTable{-1,0},fighters{-1,0};
     std::map<std::string,Ref> expTables;std::set<U> tables;   // EXP each level needs, one list per group of fighters
     U k_table=0;
     Ref passive{-1,0};
@@ -183,6 +183,7 @@ struct State {
                     auto name=m.ObjName(o);
                     if(name=="DT_Skill")skill={i,o};
                     if(name=="DT_SkillTree")treeTable={i,o};
+                    if(name=="CharacterDataTable")fighters={i,o};
                 }
                 // Menu blueprints are unloaded and recreated between visits.
                 // Check the instance name as well as the current class.

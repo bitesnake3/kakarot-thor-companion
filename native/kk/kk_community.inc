@@ -4,7 +4,6 @@ const Emblem* Badge(int id){
     for(const auto& e:emblems)if(e.serial==id)return &e;
     return nullptr;
 }
-int Wrap(int n,int size){return size?((n%size)+size)%size:0;}
 U Data(const Mem& m,U save,int id){
     if(!save||id<1||id>141)return 0;
     if(id<128)return save+0x54620+id*0x820;

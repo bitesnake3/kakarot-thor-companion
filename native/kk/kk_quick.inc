@@ -4,9 +4,44 @@ bool FormNode(const progress::Node& n){
     return n.kind==2 || std::strstr(n.id,"_F_T") || std::strcmp(n.skill,"C001A_S_SKL018")==0;
 }
 // Who has the four Super Attacks and transformations to choose. The save keeps four attacks for everybody, but
-// the game's own Skill Palette gives those who can only support just the two assists. Compared there with
-// every fighter of the main story, the DAIMA stories, Trunks' story, the 23rd tournament and the next journey.
-bool HasPalette(int record){
+// the game's own Skill Palette gives those who can only support just the two assists.
+// The game's own answer is in CharacterDataTable: a row per fighter and outfit ("C006Ac01"), +8 can be played,
+// +9 can be a support. Its party screen puts the "support only" sign on those with the second alone.
+// The table never changes, so it is read once, a few rows in a tick.
+void Roles(Instance& s,const game::Mem& m){
+    using U=game::U;
+    if(s.roleDone||!s.game.Alive(m,s.game.fighters))return;
+    const U rows=m.P(s.game.fighters.ptr+0x30);const unsigned n=m.D(s.game.fighters.ptr+0x38);
+    if(!game::Mem::Heap(rows)||!n||n>2048)return;
+    if(rows!=s.roleRows){s.roleRows=rows;s.roleNext=0;s.role.clear();}
+    for(int k=0;k<8&&s.roleNext<n;++k,++s.roleNext){
+        U row[2]{};
+        if(!m.Read(rows+24ull*s.roleNext,row)||!row[0]||!game::Mem::Heap(row[1]))continue;
+        const auto id=m.Name(uint32_t(row[0]));
+        if(id.size()!=8||id[0]!='C'||id.compare(5,3,"c01"))continue;
+        uint8_t flags[2]{};
+        if(m.Read(row[1]+8,flags)&&flags[0]<2&&flags[1]<2)s.role[id.substr(1,4)]=flags[0]|flags[1]<<1;
+    }
+    s.roleDone=s.roleNext>=n&&s.role.size()>40;
+}
+// 1 can be played, 2 can be a support, 3 both, 0 neither. -1 while the table has not been read.
+int Role(Instance& s,const game::Mem& m,game::U records,int record){
+    static constexpr const char* usual[]={"001A","002A","003A","006A","007A","008A","010A","011A","028A","028B","032A","036A","042A","043A"};
+    if(!s.roleDone||record<0)return -1;
+    std::string code;
+    if(record<14)code=usual[record];
+    else for(int at:{0,8,16,24,0xe0,0xe8}){   // the first move names its fighter: C078A_S_SKL001
+        const auto pair=m.P(records+0x100+game::U(record)*0x300+game::U(at));
+        if(!pair)continue;
+        const auto id=m.Name(uint32_t(pair));
+        if(id.size()>5&&id[5]=='_'){if(id[0]=='C')code=id.substr(1,4);break;}
+    }
+    const auto it=s.role.find(code);
+    return it==s.role.end()?0:it->second;
+}
+bool HasPalette(Instance& s,const game::Mem& m,game::U records,int record){
+    if(const int role=Role(s,m,records,record);role>=0)return role&1;
+    // Until then: as seen in the game's Skill Palette.
     switch(record){
         case 3:case 4:case 5:case 6:case 9:case 10:case 11:return false;   // Krillin Yamcha Tien Chiaotzu Trunks(Kid) 18 Goten
     }
@@ -99,7 +134,7 @@ void QuickEdit(Instance& s,const game::Mem& m,game::U save,int lead,int ally0,in
     if(!FieldReady(m,save)||m.ObjName(m.P(save+16))!="ATSaveGame"||!level||level>999||
         (know&&s.passives.empty())){disable();return;}
     PubI(h,"kk.passEdit",know);
-    if(pick<1||pick>(know?count:10)||(!know&&!support&&who&&!HasPalette(actor))){disable();return;}
+    if(pick<1||pick>(know?count:10)||(!know&&!support&&who&&!HasPalette(s,m,save,actor))){disable();return;}
     auto table=know?s.passiveRows:s.skillRows;
     constexpr int displayToSave[4]={1,2,0,3};
     int pos=know?pick-1:support?pick-9:displayToSave[(pick-1)%4];

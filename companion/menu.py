@@ -340,6 +340,7 @@ def community(idx,ws,asset,hit,go,action,calc,pic,own,txt,rect,choose):
             tile(892,778,322,92,'Cancel',layout(1),g)
     own(16,884,chrome.tip(1224));pic(68,884,34,44,text(34,44,27,'?','FFF2CF','c'))
     pic(116,884,1090,46,'',src_bind='cm.tip',**gate(any_))
+    pic(116,884,1090,46,text(1090,46,26,'Boards open as the story goes on.','4A2A12'),**gate('kk.board',-1))
 
 def palette(ws,asset,hit,go):
     image(ws,[0,0,1240,936],tex('Skilltree_Bg',1240,936))

@@ -162,6 +162,7 @@ void ReadProgress(Instance& s,const Mem& m,U save,int actor){
     if(!c&&mode==1)put("objective",660,56,30,'l',"FFF9EA","Visit a blue marker to start one.");
     if(c&&mode==2&&!*c->summary&&!selected)put("objective",660,56,32,'l',"FFF9EA","Episode complete");
     string body=mode!=2 && selected && *selected->body?selected->body:c?c->summary:"";
+    if(mode==0&&c&&!selected&&!phase)if(const auto way=LastObjective(m,save,story);!way.empty())body=way;
     if(!c && mode==0 && clear){
         std::map<string,bool> sub;
         for(auto& d:done)if(d.rfind("Sub_",0)==0&&chapter(d)&&*chapter(d)->title)sub[chapter(d)->title]=true;

@@ -16,7 +16,8 @@ struct Pages {
 
     static EdenDsmodBool Read(void* user,uint64_t at,void* out,size_t n){
         auto* c=active;
-        return c&&c->real?c->Get(user,at,out,n):EDEN_DSMOD_FALSE;
+        if(!c||!c->real)return EDEN_DSMOD_FALSE;
+        return c->Get(user,at,out,n);
     }
     static EdenDsmodBool Write(void* user,uint64_t at,const void* in,size_t n){
         auto* c=active;

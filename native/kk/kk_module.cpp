@@ -666,6 +666,7 @@ struct Instance {
     int loadTicks=0;                                // with a player already there, see kk.loading
     struct Fighter {game::U actor=0,save=0;unsigned type=0,at=0;int slot=-1;} fighter[3];
     std::map<unsigned,std::string> typeCode;        // type number -> "001H", from fighters met so far
+    std::map<std::string,int> role; game::U roleRows=0; unsigned roleNext=0; bool roleDone=false;   // see Roles
     std::map<std::string,std::string> fighterName;  // "001H" -> "Goku"
     std::map<std::string,game::U> moveKey;          // "C001H_G_SKL001" -> its row in the skill table
     std::map<game::U,std::string> skillId;          // FName -> "C001H_G_SKL008_2"
@@ -681,7 +682,7 @@ struct Instance {
         bool after=false;int fought=0,before=0;         // a fight of the story is over and its scene has yet to start; before: from a scene into a fight
         // Who gets the buttons: the controller's own list of named inputs, each with an on/off byte.
         struct Inputs { game::U pc=0,move=0,field=0,talk=0,event=0,demo=0,menu=0,common=0,fade=0;std::vector<game::U> own;std::vector<std::pair<std::string,game::U>> all;int age=0; } in;   // own: menus, minigames, windows
-        bool beaten=false;int paused=0,pausing=0;                // 1 a fight is paused, 2 the game's menu is open
+        int paused=0,pausing=0,prompt=0;                // 1 a fight is paused, 2 the game's menu is open
         bool cinematic=false,encounter=false;  // encounter: the camera flies to the enemies
         void Update(const game::Mem&,const game::State&,game::U,int);
     } story;
@@ -785,12 +786,14 @@ struct Instance {
 #endif
 
 EdenDsmodBool SupportsBuild(const char* build) {
-    const size_t n = build ? std::strlen(build) : 0;
-    return n >= 32 && n < sizeof kBuild && std::strncmp(build, kBuild, n) == 0 ? EDEN_DSMOD_TRUE : EDEN_DSMOD_FALSE;
+    return build && std::strcmp(build, kBuild) == 0 ? EDEN_DSMOD_TRUE : EDEN_DSMOD_FALSE;   // all 32 bytes
 }
 
 void* Create(const EdenDsmodHostApi* host, const char*) {
     if (!host || host->abi_version != EDEN_DSMOD_MODULE_ABI_VERSION || host->abi_hash != EDEN_DSMOD_MODULE_ABI_HASH) return nullptr;
+    char id[65]{};
+    for (size_t i = 0; i < 32; ++i) std::snprintf(id + 2 * i, 3, "%02X", unsigned(host->build_id[i]));
+    if (!SupportsBuild(id)) return nullptr;
     try {
         auto inst = std::make_unique<Instance>();
         inst->CopyHost(host);
@@ -828,7 +831,8 @@ bool NoFoe(const EdenDsmodHostApi* h){
     const auto shown=I(h,"fight.enemyVisibility");
     return shown==1||(shown==3&&I(h,"fight.count")==0&&I(h,"fight.target")==0&&F(h,"fight.enemyMax")==0);
 }
-bool HasPalette(int record);   // kk_quick.inc
+std::string LastObjective(const game::Mem& m,game::U save,int story);   // kk_objective.inc
+bool HasPalette(Instance& s,const game::Mem& m,game::U records,int record);   // kk_quick.inc
 // The fighter whose pages are shown: 0 the leader, 1 and 2 the supports. The choice outlives the support it
 // was made for (a new part of the story, an intermission), and then the leader counts, as pc.choice in party.py does.
 int Chosen(const EdenDsmodHostApi* h){
@@ -1061,7 +1065,7 @@ void Sample(void* p, const EdenDsmodHostApi* h) {
                     if(x>3){unlocked=0;break;}
                     if(x==1||x==2)++unlocked;
                 }
-                s->destinations=unlocked>=2;
+                s->destinations=unlocked>=1;   // one: the first trip of the story, to Lucca Village
                 // The game leaves the marker of a search area switched on when the quest is past it. Each area
                 // goes with its own step, so the others of the same quest stay.
                 std::vector<AreaQuest> running;

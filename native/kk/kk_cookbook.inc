@@ -159,7 +159,7 @@ void CookView(Instance& s,const Mem& m,U save){
             char row[64];std::snprintf(row,sizeof row,"Area_%02d",first);
             text("where",here?Text(340,44,28,'l',"CFFF8E","-","In this area")
                              :Msg(340,44,28,'l',"FFE98A","-",string(row)+(others?"|  and "+to_string(others)+" more":"")));
-            auto kinds=Places(id,c.area);button(kinds,"","None in this area");
+            auto kinds=Places(id,c.area);button(kinds,"",here?"No spot on this map":"None in this area");
             if(!c.targets.empty()){
                 const int k=c.targets[0];
                 const char* name=k==7?"Minimap_Mapicon_Hunting":k==6?"Minimap_Mapicon_Collecting":k==5?"Minimap_Mapicon_Fishing":k==8?"Minimap_Mapicon_Ore":k==3?"Minimap_Mapicon_Material":"Minimap_Mapicon_FoodStuff";

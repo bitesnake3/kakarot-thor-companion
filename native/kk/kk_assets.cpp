@@ -100,7 +100,7 @@ bool Pak::Open(const Reader& read, const std::string& path, std::string* why) {
     const uint32_t version = U32(tail.data() + k + 4);
     const uint64_t io = U64(tail.data() + k + 8), il = U64(tail.data() + k + 16);
     if (k > 0 && tail[k - 1] != 0) { if (why) *why = "encrypted index"; return false; }
-    if (version < 3 || version > 9 || il == 0 || il > (64u << 20) || io + il > size) {
+    if (version < 3 || version > 9 || il == 0 || il > (64u << 20) || io > size || il > size - io) {
         if (why) *why = "unsupported pak v" + std::to_string(version);
         return false;
     }
@@ -125,7 +125,7 @@ bool Pak::Open(const Reader& read, const std::string& path, std::string* why) {
         c.skip(4);  // compression block size
         e.header = uint32_t(c.p - begin);
         if (flags & 1) continue;  // encrypted entry: not used by the UI assets
-        if (e.offset + e.header + e.csize > size) continue;
+        if (e.offset > size || e.csize > size - e.offset || e.header > size - e.offset - e.csize) continue;
         entries_[Lower(mount + name)] = std::move(e);
     }
     if (c.bad) { if (why) *why = "index parse"; return false; }
@@ -390,7 +390,7 @@ bool Library::Fonts() {
                           "AT/Content/Art/UI/Xcmn_Font/CMN/FOT-RodinNTLGPro-B.ufont",
                           "AT/Content/Art/UI/Xcmn_Font/CMN/FOT-RodinNTLGPro-EB.ufont"}) {
         auto f = std::make_shared<Font>();
-        if (!ReadFile(p, f->data)) continue;
+        if (!ReadFile(p, f->data) || f->data.size() < 1024) continue;
         const int off = stbtt_GetFontOffsetForIndex(f->data.data(), 0);
         if (off < 0 || !stbtt_InitFont(&f->info, f->data.data(), off)) continue;
         fonts_.push_back(f);

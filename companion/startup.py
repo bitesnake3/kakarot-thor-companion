@@ -80,11 +80,13 @@ def install(pages, asset, calc):
             image(ws, rect, src, need_bind='!game.loaded', **options)
         layer((0,0,1240,1080), background)
         layer((70,146,1100,600), 'module:kk:story:0', src_bind='kk.storyLogo')
-        waiting=dict(hide_bind='kk.scene', keep_min=0, keep_max=0)
-        scene=dict(hide_bind='kk.scene', keep_min=1, keep_max=1)
+        waiting=dict(hide_bind='kk.wait', keep_min=0, keep_max=0)
+        scene=dict(hide_bind='kk.wait', keep_min=1, keep_max=1)
+        prompt=dict(hide_bind='kk.wait', keep_min=2, keep_max=2)
         layer((0,744,1240,122), strip)
         layer((160,755,920,100), text(920,100,46,'Waiting for the scene to finish...', 'FFF3CE','c','s180A04'), **scene)
         layer((160,755,920,100), text(920,100,46,'Waiting for game data to load...', 'FFF3CE','c','s180A04'), **waiting)
+        layer((160,755,920,100), text(920,100,46,'Continue on the top screen', 'FFF3CE','c','s180A04'), **prompt)
         for i in range(7):
             # The seven Dragon Balls from the game's own files, picked by the module for every wait.
             layer((212+120*i,914,96,96), f'module:kk:ball:{i}:1:96', src_bind='kk.waitBall'+str(i), y_bind='ml'+str(i))
@@ -94,6 +96,6 @@ def install(pages, asset, calc):
         held((200,290,840,300), 'module:kk:pause:840:300', hide_bind='kk.paused', keep_min=1, keep_max=2)
         held((130,290,980,300), 'module:kk:pause:980:300:1', hide_bind='kk.paused', keep_min=3, keep_max=3)
         held((0,622,1240,122), strip)
-        held((160,633,920,100), text(920,100,46,'Unpause on the top screen to continue', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=1, keep_max=1)
+        held((160,633,920,100), text(920,100,46,'Continue on the top screen', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=1, keep_max=1)
         held((160,633,920,100), text(920,100,46,'Close the menu on the top screen to continue', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=2, keep_max=2)
         held((160,633,920,100), text(920,100,46,'Choose what to do on the top screen', 'FFF3CE','c','s180A04'), hide_bind='kk.paused', keep_min=3, keep_max=3)

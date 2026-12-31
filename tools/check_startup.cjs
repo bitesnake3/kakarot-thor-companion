@@ -29,7 +29,7 @@ for(const inputs of [player,{...player,'kk.ready':1,'fight.hero':0},battle]){
   }
 }
 for(const inputs of [player,battle,{...player,'kk.ready':1}]){
-  const v=snapshot(M.flags,{...inputs,'kk.scene':1});
+  const v=snapshot(M.flags,{...inputs,'kk.scene':1,'kk.wait':1});
   assert.equal(v['game.loaded'],0);
   for(const page of M.pages){
     const ws=page.widgets.filter(w=>visible(w,v));

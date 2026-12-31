@@ -18,7 +18,8 @@ int main(int c,char** v){
   assert(!gm(99,1));auto m=gm(EDEN_DSMOD_MODULE_ABI_VERSION,EDEN_DSMOD_MODULE_ABI_HASH);assert(m);
   auto x=ge(EDEN_DSMOD_EXT_VERSION,EDEN_DSMOD_EXT_HASH);printf("module %s title %016lx ext %d\n",m->name,m->title_id,x!=nullptr);
   assert(m->supports_build("E99DFFA39354B6068F8E7C984C77BC8400000000000000000000000000000000"));
-  assert(!m->supports_build("E99DFFA39354B6060000000000000000"));assert(!m->supports_build("")&&!m->supports_build(nullptr));
+  assert(!m->supports_build("E99DFFA39354B606"));assert(!m->supports_build("E99DFFA39354B6068F8E7C984C77BC84"));
+  assert(!m->supports_build("E99DFFA39354B6068F8E7C984C77BC8500000000000000000000000000000000"));assert(!m->supports_build("")&&!m->supports_build(nullptr));
   EdenDsmodHostApi h{};h.abi_version=EDEN_DSMOD_MODULE_ABI_VERSION;h.struct_size=sizeof h;h.abi_hash=EDEN_DSMOD_MODULE_ABI_HASH;h.capabilities=~0ull;h.title_id=m->title_id;h.main_base=0x80000000;h.main_size=0x8000000;
   h.get_tick=[](void*)->uint64_t{static uint64_t t;return ++t;};h.get_heap_begin=[](void*)->uint64_t{return 0x100000000;};h.get_heap_end=[](void*)->uint64_t{return 0x300000000;};
   h.is_mapped=[](void*,uint64_t,uint64_t)->EdenDsmodBool{return mode!=0;};h.read_memory=rd;h.get_read_pointer=[](void*,uint64_t,size_t)->const uint8_t*{return nullptr;};
@@ -28,6 +29,8 @@ int main(int c,char** v){
   h.read_romfs=[](void*,const char*,uint64_t,void*,size_t)->size_t{return 0;};
   h.get_i64=[](void*,const char* n,int64_t f)->int64_t{auto i=I.find(n);return i==I.end()?f:i->second;};h.get_f64=[](void*,const char*,double f){return f;};
   h.get_text=[](void*,const char* n)->const char*{static const char* pg[]={"live","items","character","story","community","fight"};static int k;return std::strcmp(n,"__page")?nullptr:pg[(++k/3000)%6];};
+  assert(!m->create(&h,"{}"));   // no build ID yet
+  static const uint8_t id[]={0xE9,0x9D,0xFF,0xA3,0x93,0x54,0xB6,0x06,0x8F,0x8E,0x7C,0x98,0x4C,0x77,0xBC,0x84};std::memcpy(h.build_id,id,sizeof id);
   auto bad=h;bad.abi_hash=1;assert(!m->create(&bad,"{}"));
   for(mode=0;mode<4;++mode){void* i=m->create(&h,"{}");assert(i);int w=writes;
     for(int t=0;t<2500;++t){m->sample(i,&h);m->tick(i,&h);}
